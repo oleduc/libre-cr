@@ -49,6 +49,66 @@ function textOrNull(el: Element | null): string | null {
   return t.length ? t : null;
 }
 
+/**
+ * PR facts read from the page's embedded JSON payload.
+ *
+ * Why not the DOM: GitHub's React UI names branch refs with build-hashed
+ * CSS-module classes (`a.branchName__a15saO.prc-BranchName-BranchName-CMTaU`),
+ * so any selector pinned to them dies at GitHub's next deploy — which is how
+ * `base_branch`/`head_branch` silently went null and left `get_pr_diff` with
+ * nothing to diff against. The payload field names have outlived two UI
+ * rewrites.
+ *
+ * The route key differs per view (`pullRequestsChangesRoute` on the diff,
+ * `pullRequestsLayoutRoute` on the conversation tab), so the object is found
+ * by shape instead: the only one carrying both refs. A sibling `stack` object
+ * also has `baseBranch`, hence requiring `headBranch` too.
+ */
+interface PayloadMeta {
+  title?: string;
+  author?: string;
+  base_branch?: string;
+  head_branch?: string;
+  head_sha?: string;
+}
+
+function findPullRequest(node: unknown, depth: number): Record<string, unknown> | null {
+  if (!node || typeof node !== "object" || depth > 6) return null;
+  const o = node as Record<string, unknown>;
+  if (typeof o.baseBranch === "string" && typeof o.headBranch === "string") return o;
+  for (const v of Object.values(o)) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) continue;
+    const hit = findPullRequest(v, depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim().length ? v.trim() : undefined;
+}
+
+export function metaFromPayload(payloadJson: string | null | undefined): PayloadMeta | null {
+  if (!payloadJson) return null;
+  let root: unknown;
+  try {
+    root = JSON.parse(payloadJson);
+  } catch {
+    return null;
+  }
+  const pr = findPullRequest((root as Record<string, unknown>)?.payload ?? root, 0);
+  if (!pr) return null;
+  // `author` is `{ login }` on both routes today; tolerate a bare string.
+  const author = pr.author;
+  return {
+    title: str(pr.title),
+    author: str(typeof author === "string" ? author : (author as Record<string, unknown>)?.login),
+    base_branch: str(pr.baseBranch),
+    head_branch: str(pr.headBranch),
+    head_sha: str(pr.headSha),
+  };
+}
+
 /** Whether this is the diff view (`/files`, which GitHub serves as
  *  `/changes`) — the only place the embedded payload carries review threads. */
 function isDiffView(pathname: string = globalThis.location?.pathname ?? ""): boolean {
@@ -74,9 +134,11 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
   const embedded =
     safeQuery<HTMLScriptElement>(doc, SELECTORS.embeddedData, warnings, "embedded_data")
       ?.textContent ?? null;
+  const meta = metaFromPayload(embedded);
   const head_sha =
+    meta?.head_sha ??
     headShaEl?.getAttribute("content") ??
-    embedded?.match(/"headOid":"([0-9a-f]{40})"/)?.[1] ??
+    embedded?.match(/"head(?:Oid|Sha)":"([0-9a-f]{40})"/)?.[1] ??
     null;
   // Comment threads are virtualized in the React diff UI, so the DOM shows
   // only what is on screen; the embedded payload has all of them.
@@ -97,11 +159,12 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
     owner: loc?.owner ?? null,
     repo: loc?.repo ?? null,
     number: loc?.number ?? null,
-    title: textOrNull(titleEl),
+    // Payload first, DOM second: the payload survives class-name churn.
+    title: meta?.title ?? textOrNull(titleEl),
     description: textOrNull(descEl),
-    author: textOrNull(authorEl),
-    base_branch: textOrNull(baseEl),
-    head_branch: textOrNull(headEl),
+    author: meta?.author ?? textOrNull(authorEl),
+    base_branch: meta?.base_branch ?? textOrNull(baseEl),
+    head_branch: meta?.head_branch ?? textOrNull(headEl),
     head_sha,
     files_changed: files,
     ...(comments ? { comments } : {}),

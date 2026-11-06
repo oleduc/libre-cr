@@ -704,27 +704,31 @@ remains deliberately unfixed. None of the open items block the demo path.
   the embedded page payload. Still open from the same finding: reading comments
   through the REST API instead of the page, which needs a GitHub token the
   daemon does not have (**v2**).
-- **GitHub's new PR view is unsupported, and the scrape degrades quietly on
-  it.** Observed on PR #565 (2026-11-06), with the reviewer opted into the new
-  view: `title`, `head_sha` and the review `comments` were captured — so the
-  embedded payload still carries `headOid` and
-  `pullRequestsChangesRoute.markers.threads` — while `base_branch`,
-  `head_branch`, `author`, `description` and `files_changed` all came back
-  empty. Those five are the DOM-selector fields; everything payload-sourced
-  survived, which is the argument for moving the rest onto the payload rather
-  than refreshing class names again.
+- **Branch refs went null because GitHub rehashed a CSS-module class —
+  fixed by reading the payload instead.** Observed on PR #565 (2026-11-06):
+  `title`, `head_sha` and the review `comments` were captured — all
+  payload-sourced — while `base_branch`, `head_branch` and `author` came back
+  empty, which is the DOM-selector set. The visible symptom was `get_pr_diff`
+  returning no files, since no base branch means nothing to diff against.
 
-  The visible symptom was `get_pr_diff` answering `{files: []}`, since no base
-  branch means nothing to diff against. That half is fixed — an uncomputable
-  diff reports `unavailable`, and an unstated base falls back to the
-  repository's default branch, labelled — so the new view is degraded rather
-  than wrong. The carry-forward rule also proved itself here: the comments
-  captured on one load survived later loads that captured none.
+  First filed as "the new PR view is unsupported". A live probe of the page
+  disproved that: `/pull/<n>/files` redirects to `/changes` on both the old and
+  the new view, serving the same markup and the same payload, so this hit every
+  reviewer. The actual cause was narrower and duller —
+  `PullRequestBranchName-module__branchName__SCtl2` became
+  `branchName__a15saO prc-BranchName-BranchName-CMTaU`. Both spellings are
+  build hashes, so the next deploy can break it again; the fix is reading
+  `pullRequest.{baseBranch, headBranch, author, title, headSha}` out of the
+  embedded payload, with the selectors kept as a fallback matched on the stable
+  word only. Covered by two cases in `github-react-ui.test.ts`, including the
+  sibling `stack` object that also has a `baseBranch`.
 
-  Not yet built, and not guessed at: the selectors (or payload paths) for the
-  new view. Capturing them needs a session on that view, which is a five-minute
-  probe when someone is next on it. *Found in manual testing; the reviewer
-  switched back to the old view meanwhile.*
+  Still open, and not guessed at: `files_changed` was also empty in the failing
+  session, but `table[aria-label^="Diff for: "]` matched all 17 files on the
+  live page — so that one looks like a scrape running before the diff rendered,
+  not a selector break. The "Re-scan page" button covers it manually; whether
+  the initial scrape should wait on the diff is unmeasured. *Found in manual
+  testing, diagnosed live in the reviewer's browser.*
 - **`SpawnedClient` reconnect/restart loop** still lightly covered. *(round-1 I23.)*
 - **`MockCodeDaemonClient` tool/schema drift** vs the real daemon. *(round-1 I25.)*
 
