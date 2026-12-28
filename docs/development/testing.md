@@ -97,7 +97,7 @@ browser; traces and screenshots are retained on failure
 
 ## CI matrix — what blocks merge
 
-`.github/workflows/ci.yml`, on every PR and push to `main`:
+`.github/workflows/ci.yml`, on every PR and every branch push:
 
 | Job | OS | Steps |
 |---|---|---|
