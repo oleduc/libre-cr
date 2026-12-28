@@ -51,10 +51,10 @@ Per spec 08 § Build And Release Pipeline, in rough dependency order:
 Two version numbers with different jobs:
 
 - **Package version** — single workspace version in the root `Cargo.toml`
-  (`[workspace.package] version`, currently `0.1.0`); all crates inherit it,
+  (`[workspace.package] version`, currently `0.2.0`); all crates inherit it,
   and the daemons report it (`env!("CARGO_PKG_VERSION")` → `GET /v1/health`
   `version`, `libre-cr-* version` subcommands). The extension has its own
-  `extension/package.json` version (also `0.1.0`); keep them moving together
+  `extension/package.json` version (also `0.2.0`); keep them moving together
   at release time. Release tags are `v<version>`.
 - **`PROTOCOL_VERSION`** — the wire-protocol version
   (`crates/libre-cr-common/src/version.rs`, currently `1`), mirrored as a

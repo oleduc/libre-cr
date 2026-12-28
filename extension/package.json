@@ -1,6 +1,6 @@
 {
   "name": "libre-cr-ext",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Libre CR browser extension — selection UI and Q&A panel for GitHub PR pages.",
   "license": "MIT",
