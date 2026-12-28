@@ -6,13 +6,12 @@ import {
   findRow,
   hitTestLine,
   textOfLines,
-} from "../utils/github/diff";
-import { highlightLines } from "../utils/presentation/handlers";
-import { scrapePr } from "../utils/github/scrape";
+} from "../../utils/github/diff";
+import { highlightLines } from "../../utils/presentation/handlers";
+import { scrapePr } from "../../utils/github/scrape";
 
 // Trimmed from a live github.com/<owner>/<repo>/pull/<n>/changes page (the
-// React UI GitHub redirects /files to). Classic-DOM coverage lives in
-// github-diff.test.ts / github-scrape.test.ts.
+// React UI GitHub redirects /files to).
 const REACT_UI_FIXTURE = `
 <script type="application/json" data-target="react-app.embeddedData">{"payload":{"comparison":{"fullDiff":{"baseOid":"7525479a9576f1ca4c2d04339d78e47ff5ae9b05","headOid":"bd287d51a90d662518bcc96c9df3835aea0dc75c"}}}}</script>
 <h1 class="prc-PageHeader-Title"><span class="f1 text-normal markdown-title">increase pool capacity</span><span class="sr-only">- #3502</span></h1>

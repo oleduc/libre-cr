@@ -4,12 +4,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { ConversationTurn, type Turn } from "../components/ConversationTurn";
 import { createPresentationManager } from "../utils/presentation";
 import { turnsFromSession } from "../components/ContentApp";
+import { diffFile } from "./helpers/diff";
 
-const FIXTURE = `
-<div class="file" data-tagsearch-path="src/a.ts"><table>
-  <tr><td class="blob-num" data-line-number="1"></td><td class="blob-code">a</td></tr>
-  <tr><td class="blob-num" data-line-number="2"></td><td class="blob-code">b</td></tr>
-</table></div>`;
+const FIXTURE = diffFile("src/a.ts", { 1: "a", 2: "b" });
 
 const answered = (): Turn => ({
   kind: "qa",

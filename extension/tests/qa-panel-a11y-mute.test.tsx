@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { DaemonClient } from "../utils/daemon/client";
+import { diffFile } from "./helpers/diff";
 import { QaPanel } from "../components/QaPanel";
 import { ExportModal } from "../components/ExportModal";
 import { getKey } from "../utils/daemon/storage";
@@ -129,10 +130,7 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
     fakeSessions.length = 0;
     // Page-DOM diff fixture that `highlight_lines` would tag if executed.
     const container = document.createElement("div");
-    container.setAttribute("data-tagsearch-path", "src/main.rs");
-    container.innerHTML =
-      '<table><tbody><tr><td class="blob-num" data-line-number="1"></td>' +
-      '<td class="blob-code">fn main() {}</td></tr></tbody></table>';
+    container.innerHTML = diffFile("src/main.rs", { 1: "fn main() {}" });
     document.body.appendChild(container);
 
     render(

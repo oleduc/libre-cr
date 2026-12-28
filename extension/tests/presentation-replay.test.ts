@@ -2,12 +2,9 @@ import { describe, expect, it, beforeEach, vi } from "vitest";
 
 import { createPresentationManager } from "../utils/presentation";
 import type { AskSession } from "../utils/daemon/ws";
+import { diffFile } from "./helpers/diff";
 
-const FIXTURE = `
-<div class="file" data-tagsearch-path="src/a.ts"><table>
-  <tr><td class="blob-num" data-line-number="1"></td><td class="blob-code">a</td></tr>
-  <tr><td class="blob-num" data-line-number="2"></td><td class="blob-code">b</td></tr>
-</table></div>`;
+const FIXTURE = diffFile("src/a.ts", { 1: "a", 2: "b" });
 
 /** Minimal AskSession stand-in: lets us push presentation_call frames. */
 function fakeSession() {
@@ -66,7 +63,7 @@ describe("presentation replay", () => {
     const chips = document.querySelectorAll(".libre-cr-label");
     expect(chips.length).toBe(1); // first row of the range only
     expect(chips[0]!.textContent).toBe("Guard rail");
-    expect(chips[0]!.closest("tr")!.querySelector("td.blob-num")!.getAttribute("data-line-number")).toBe("1");
+    expect(chips[0]!.closest("tr")!.querySelector("td[data-line-number]")!.getAttribute("data-line-number")).toBe("1");
 
     m.setLabelsVisible(false);
     expect(document.documentElement.classList.contains("libre-cr-hide-labels")).toBe(true);
@@ -89,7 +86,7 @@ describe("presentation replay", () => {
     await m.showStep(1);
     const rows = document.querySelectorAll('[data-libre-cr-tag="highlight"]');
     expect(rows.length).toBe(1);
-    expect(rows[0]!.querySelector("td.blob-num")!.getAttribute("data-line-number")).toBe("2");
+    expect(rows[0]!.querySelector("td[data-line-number]")!.getAttribute("data-line-number")).toBe("2");
     expect(m.steps[0]!.input.detail).toBe("first thing");
   });
 });

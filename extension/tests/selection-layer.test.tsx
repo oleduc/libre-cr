@@ -1,5 +1,5 @@
 // I14: the SelectionLayer's capture click listener must only react to clicks
-// on diff-table cells inside a `[data-tagsearch-path]` container — never to
+// on diff-table cells inside a file's diff — never to
 // links/buttons inside a diff row or to clicks elsewhere on the page.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,15 +7,11 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 
 import { SelectionLayer } from "../components/SelectionLayer";
 import type { Selection } from "../utils/selection";
+import { diffFile } from "./helpers/diff";
 
 function buildDiffFixture(): HTMLElement {
   const container = document.createElement("div");
-  container.setAttribute("data-tagsearch-path", "src/a.ts");
-  container.innerHTML =
-    "<table><tbody><tr>" +
-    '<td class="blob-num" data-line-number="3"></td>' +
-    '<td class="blob-code">foo<a href="https://example.com">link</a></td>' +
-    "</tr></tbody></table>";
+  container.innerHTML = diffFile("src/a.ts", { 3: 'foo<a href="https://example.com">link</a>' });
   document.body.appendChild(container);
   return container;
 }
@@ -101,7 +97,7 @@ describe("SelectionLayer — click scoping (I14)", () => {
     const onSelect = vi.fn<(s: Selection | null) => void>();
     render(<SelectionLayer onSelect={onSelect} />);
 
-    fireEvent.click(container.querySelector("td.blob-num")!);
+    fireEvent.click(container.querySelector("td[data-line-number]")!);
     expect(onSelect).toHaveBeenCalledWith({ kind: "line", file: "src/a.ts", line: 3, text: "foolink" });
   });
 
@@ -110,7 +106,7 @@ describe("SelectionLayer — click scoping (I14)", () => {
     const onSelect = vi.fn<(s: Selection | null) => void>();
     render(<SelectionLayer onSelect={onSelect} />);
 
-    fireEvent.click(container.querySelector("td.blob-code")!, {
+    fireEvent.click(container.querySelector("[data-diff-cell=text]")!, {
       metaKey: true,
       clientX: 10,
     });

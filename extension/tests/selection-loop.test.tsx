@@ -3,6 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 
 import { SelectionLayer } from "../components/SelectionLayer";
 import type { Selection } from "../utils/selection";
+import { diffFile } from "./helpers/diff";
 
 // The crash this pins: a caller that builds its handler inline — the normal
 // way — made SelectionLayer's effect re-run on every render. Re-attaching
@@ -33,15 +34,12 @@ describe("SelectionLayer does not re-attach on every render", () => {
   it("still calls the latest handler, not the one captured at mount", () => {
     const first = vi.fn();
     const second = vi.fn();
-    document.body.innerHTML =
-      '<div class="file" data-tagsearch-path="src/a.ts"><table><tr>' +
-      '<td class="blob-num" data-line-number="3"></td>' +
-      '<td class="blob-code">const x = 1;</td></tr></table></div>';
+    document.body.innerHTML = diffFile("src/a.ts", { 3: "const x = 1;" });
 
     const { rerender } = render(<SelectionLayer onSelect={first} />);
     rerender(<SelectionLayer onSelect={second} />);
 
-    document.querySelector("td.blob-code")!.dispatchEvent(
+    document.querySelector("code")!.dispatchEvent(
       new MouseEvent("click", { bubbles: true }),
     );
 

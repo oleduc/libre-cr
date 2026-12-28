@@ -1,23 +1,12 @@
 import { describe, expect, it, beforeEach } from "vitest";
 
 import { enumerateDiffLines, findRow, hitTestLine, pickIdentifier } from "../utils/github/diff";
+import { diffFile } from "./helpers/diff";
 
-const DIFF_FIXTURE = `
-<div class="file" data-tagsearch-path="src/auth.ts">
-  <table>
-    <tr>
-      <td class="blob-num" data-line-number="10"></td>
-      <td class="blob-num" data-line-number="10"></td>
-      <td class="blob-code">function login(user) {}</td>
-    </tr>
-    <tr>
-      <td class="blob-num" data-line-number="11"></td>
-      <td class="blob-num" data-line-number="11"></td>
-      <td class="blob-code">return hashPassword(user.password);</td>
-    </tr>
-  </table>
-</div>
-`;
+const DIFF_FIXTURE = diffFile("src/auth.ts", {
+  10: "function login(user) {}",
+  11: "return hashPassword(user.password);",
+});
 
 describe("diff utilities", () => {
   beforeEach(() => {
@@ -32,7 +21,7 @@ describe("diff utilities", () => {
   });
 
   it("hit-tests a click on a code cell", () => {
-    const td = document.querySelector(".blob-code")!;
+    const td = document.querySelector("code")!;
     const hit = hitTestLine(td);
     expect(hit?.file).toBe("src/auth.ts");
     expect(hit?.line).toBe(10);
