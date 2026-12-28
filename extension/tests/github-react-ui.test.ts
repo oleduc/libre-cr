@@ -146,6 +146,15 @@ describe("GitHub React UI with hashed class names", () => {
     expect(textOfLines(FILE, 36, 36, document, "left")).toBe("-old_name");
   });
 
+  it("finds the row by side when the numbers have drifted apart", () => {
+    const row = (l: number, r: number) => `<tr>
+      <td data-diff-cell="text" data-diff-side="left" data-line-number="${l}">${code("-", `old_${l}`)}</td>
+      <td data-diff-cell="text" data-diff-side="right" data-line-number="${r}">${code("+", `new_${r}`)}</td></tr>`;
+    document.body.innerHTML = `<table aria-label="Diff for: ${FILE}"><tbody>${row(4, 5)}${row(5, 6)}</tbody></table>`;
+    expect(textOfLines(FILE, 5, 5, document, "left")).toBe("-old_5");
+    expect(textOfLines(FILE, 5, 5, document, "right")).toBe("+new_5");
+  });
+
   it("puts a highlight's caption just before the code", () => {
     const ctx = { root: document, nextEffectId: () => "e1" };
     highlightLines(ctx as never, { file: FILE, start_line: 36, end_line: 36, label: "Renamed" });

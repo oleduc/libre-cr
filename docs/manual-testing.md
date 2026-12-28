@@ -174,7 +174,7 @@ on each one:
 
 | Page | How to get it |
 |---|---|
-| Classic, `/files` | Signed out (a private window) |
+| Classic, `/files` | Signed out: a private window, with **Allow in Incognito** on for Libre CR in `chrome://extensions` |
 | React, `/changes` | Signed in |
 
 ### Pairing and options
@@ -189,6 +189,8 @@ on each one:
 
 - [ ] The **CR** button opens the panel; it reaches "ready" and shows five verbs
 - [ ] Selector warnings: none on React; on classic, only that review comments can't be read
+- [ ] On a PR **from a fork**, `get_pr_diff` lists the PR's files (the base branch was read, not its owner)
+- [ ] Clicking a deleted line quotes the deleted code, not the line that replaced it
 - [ ] Click selects a line; shift-click extends to a range; ✕ clears it
 - [ ] Cmd/Ctrl-click selects the word **under the pointer**. Try one near the end of a long line
 - [ ] Hovering a review thread shows "Ask about this", which selects the thread (React; also on the PR's Conversation tab)

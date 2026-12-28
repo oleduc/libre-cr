@@ -38,7 +38,14 @@ function columnAt(code: Element, ev: MouseEvent): number {
   const before = doc.createRange();
   before.selectNodeContents(code);
   before.setEnd(node, pos?.offset ?? range?.startOffset ?? 0);
-  return before.toString().length;
+  const column = before.toString().length;
+  // The right half of the last character and the space after the line both
+  // give the end of the text; only the first is on a word.
+  if (column > 0 && column === code.textContent?.length && node.nodeType === Node.TEXT_NODE) {
+    before.setStart(node, Math.max(0, before.endOffset - 1));
+    if (ev.clientX <= before.getBoundingClientRect().right) return column - 1;
+  }
+  return column;
 }
 
 export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps) {
@@ -74,11 +81,7 @@ export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps
       if (!hit) return;
       // Which side of a split/replacement row the click landed on — text
       // extraction must quote that side, not the row's first code cell.
-      const side =
-        (el.closest("[data-diff-side]")?.getAttribute("data-diff-side") as
-          | "left"
-          | "right"
-          | null) ?? undefined;
+      const side = hit.side === "L" ? "left" : "right";
       // Cmd-click → symbol; shift-click → range start/end; plain click → line.
       if (ev.metaKey || ev.ctrlKey) {
         // Try to pick the identifier from the line text — from the *clicked*

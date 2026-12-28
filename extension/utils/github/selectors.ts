@@ -18,10 +18,13 @@ export const SELECTORS = {
   prHeaderMeta: ".gh-header-meta",
   prDescription: ".pull-discussion-timeline .markdown-body, .pull-discussion-timeline .comment-body",
   prAuthor: ".gh-header-meta .author, .gh-header-meta a.author",
-  // The classic diff page marks only the head ref; the base is the other one.
+  // The classic diff page may mark only the head ref; the base is the other
+  // one. On a PR from a fork a ref reads `owner:branch`, one element for each,
+  // so take the last.
   baseBranch:
-    ".base-ref .css-truncate-target, .gh-header-meta .commit-ref:not(.head-ref) .css-truncate-target",
-  headBranch: ".commit-ref.head-ref .css-truncate-target, .head-ref .css-truncate-target",
+    ".base-ref .css-truncate-target:last-child, .gh-header-meta .commit-ref:not(.head-ref) .css-truncate-target:last-child",
+  headBranch:
+    ".commit-ref.head-ref .css-truncate-target:last-child, .head-ref .css-truncate-target:last-child",
   filesChangedTab: "a#files_tab .Counter, a.js-pull-request-tab[href*='/files'] .Counter",
   fileRowsInDiff: '.file[data-tagsearch-path], table[aria-label^="Diff for: "]',
   diffTableRow: "tr.js-file-line-container > tr, table.diff-table tr",
@@ -35,5 +38,10 @@ export const SELECTORS = {
   headShaMeta:
     "meta[name='octolytics-dimension-pull_request_head_sha'], meta[name='octolytics-pull_request_head_sha']",
 };
+
+/** On the classic diff page each file links to itself at the PR's head commit
+ *  (a deleted file, to the base). The meta tag above is gone from it. */
+export const HEAD_FILE_LINK =
+  '[data-tagsearch-path][data-file-deleted="false"] a[href*="/blob/"]';
 
 export const SELECTOR_VERSION = 4;

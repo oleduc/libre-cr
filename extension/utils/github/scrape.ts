@@ -8,7 +8,7 @@ import type { ScrapedPRData } from "../daemon/client";
 import { extractComments } from "./comments";
 import { isPullRequestPage } from "./detect";
 import { filePathOf } from "./diff";
-import { SELECTORS } from "./selectors";
+import { HEAD_FILE_LINK, SELECTORS } from "./selectors";
 
 export interface ScrapeOutput {
   data: ScrapedPRData;
@@ -135,10 +135,12 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
     safeQuery<HTMLScriptElement>(doc, SELECTORS.embeddedData, warnings, "embedded_data")
       ?.textContent ?? null;
   const meta = metaFromPayload(embedded);
+  const fileLink = safeQuery(doc, HEAD_FILE_LINK, warnings, "head_sha");
   const head_sha =
     meta?.head_sha ??
     headShaEl?.getAttribute("content") ??
     embedded?.match(/"head(?:Oid|Sha)":"([0-9a-f]{40})"/)?.[1] ??
+    fileLink?.getAttribute("href")?.match(/\/blob\/([0-9a-f]{40})\//)?.[1] ??
     null;
   // Comment threads are virtualized in the React diff UI, so the DOM shows
   // only what is on screen; the embedded payload has all of them.

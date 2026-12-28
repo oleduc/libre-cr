@@ -40,10 +40,12 @@ export function filePathOf(el: Element): string | null {
   return label.startsWith(DIFF_FOR) ? label.slice(DIFF_FOR.length) : null;
 }
 
+/** Old-side cells: the React page says so; the classic page has a class for a
+ *  deleted line, and ids like `diff-<hash>L33` for an unchanged one. */
+const OLD_SIDE = '[data-diff-side="left"], .blob-num-deletion, [id^="diff-"][id*="L"]';
+
 function sideOf(cell: Element): "L" | "R" {
-  return cell.classList.contains("blob-num-deletion") || cell.getAttribute("data-diff-side") === "left"
-    ? "L"
-    : "R";
+  return cell.matches(OLD_SIDE) ? "L" : "R";
 }
 
 function ancestorMatching<T extends Element>(node: Node | null, selector: string): T | null {
@@ -100,10 +102,11 @@ export function hitTestLine(node: Node | null): DiffLineRef | null {
   if (!file) return null;
   // React UI: the clicked cell itself carries the line number and side (code
   // cells included), so honour the side the user actually clicked. Classic
-  // DOM code cells don't, so fall back to the row's first numbered cell.
+  // DOM code cells don't, so fall back to the row's last numbered cell: an
+  // unchanged line has an old and a new number, and the new one is the PR's.
   const own = ancestorMatching<HTMLTableCellElement>(node, "td[data-line-number]");
   const cells = own && own.closest("tr") === row ? [own] : [];
-  cells.push(...Array.from(row.querySelectorAll<HTMLTableCellElement>(NUM_CELL_SEL)));
+  cells.push(...Array.from(row.querySelectorAll<HTMLTableCellElement>(NUM_CELL_SEL)).reverse());
   for (const cell of cells) {
     const v = cell.getAttribute("data-line-number") ?? cell.textContent?.trim() ?? "";
     const n = Number(v);
@@ -175,7 +178,9 @@ export function textOfLines(
 ): string | undefined {
   const out: string[] = [];
   for (let l = start; l <= Math.min(end, start + 120); l++) {
-    const row = findRow(file, l, root);
+    // The side matters for the row too: a deleted and an added line can carry
+    // the same number, in different rows.
+    const row = findRow(file, l, root, side && (side === "left" ? "L" : "R"));
     // A React replacement row carries a left (deleted) and a right (added)
     // code cell; without a side preference the first match wins and a
     // right-side selection would quote deleted text.
@@ -248,19 +253,22 @@ export function findRows(
   return out;
 }
 
-/** Locate the `<tr>` for a given (file, line) — for highlight overlay. */
+/** Locate the `<tr>` for a given (file, line), on one side when `side` is
+ *  given. Without it, the right/new side wins when both carry the number. */
 export function findRow(
   file: string,
   line: number,
   root: ParentNode = globalThis.document,
+  side?: "L" | "R",
 ): HTMLTableRowElement | null {
   const fileEl = fileContainer(file, root);
   if (!fileEl) return null;
   const cells = Array.from(
     fileEl.querySelectorAll<HTMLTableCellElement>(`td[data-line-number="${line}"]`),
   ).filter((c) => c.matches(NUM_CELL_SEL));
-  // Prefer the right/new side when both sides carry the number (context rows).
-  const cell = cells.find((c) => sideOf(c) === "R") ?? cells[0];
+  const cell = side
+    ? cells.find((c) => sideOf(c) === side)
+    : (cells.find((c) => sideOf(c) === "R") ?? cells[0]);
   return cell?.closest("tr") ?? null;
 }
 

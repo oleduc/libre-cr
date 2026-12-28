@@ -2,15 +2,16 @@
 // that is depends on real text layout, so jsdom can't check it.
 
 import { test, expect } from "@playwright/test";
-import { launchWithExtension } from "../helpers/browser";
+import { launchWithExtension, type LaunchedBrowser } from "../helpers/browser";
 import { startDaemon } from "../helpers/daemon";
 import { injectAuth } from "../helpers/auth";
 import { FIXTURE_PR_URL, interceptGithub } from "../helpers/server";
 
 test("cmd-click selects the identifier under the pointer", async () => {
   const daemon = await startDaemon({ scriptBlock: "" });
-  const browser = await launchWithExtension();
+  let browser: LaunchedBrowser | undefined;
   try {
+    browser = await launchWithExtension();
     await injectAuth(browser, daemon);
     await interceptGithub(browser.context);
     const page = await browser.context.newPage();
@@ -19,25 +20,49 @@ test("cmd-click selects the identifier under the pointer", async () => {
     const chip = page.locator("#libre-cr-root .libre-cr-selection");
     await expect(chip).toBeVisible();
 
-    const cell = page.locator("td.blob-code", { hasText: "hashPassword" });
-    await cell.scrollIntoViewIfNeeded();
-    for (const word of ["return", "hashPassword", "password"]) {
-      const at = await cell.evaluate((td, w) => {
-        const node = td.firstChild as Text;
-        const range = document.createRange();
-        const start = node.data.lastIndexOf(w);
-        range.setStart(node, start);
-        range.setEnd(node, start + w.length);
-        const r = range.getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-      }, word);
+    const cmdClick = async (x: number, y: number) => {
       await page.keyboard.down("Meta");
-      await page.mouse.click(at.x, at.y);
+      await page.mouse.click(x, y);
       await page.keyboard.up("Meta");
-      await expect(chip).toContainText(new RegExp(`:\\d+ ${word}\\W*$`));
+    };
+    // Both edges of a word, not only its middle: an offset by one is invisible
+    // there. The words sit in separate elements, as GitHub's highlighting has it.
+    for (const [line, words] of [
+      ["return hashPassword", ["return", "hashPassword", "user", "password"]],
+      // This line ends in an identifier.
+      ["findUser = lookup", ["export", "findUser", "lookup"]],
+    ] as const) {
+      const cell = page.locator("td.blob-code", { hasText: line });
+      await cell.scrollIntoViewIfNeeded();
+      for (const word of words) {
+        const box = await cell.evaluate((td, w) => {
+          const texts = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode()?.textContent !== w);
+          const range = document.createRange();
+          range.selectNodeContents(texts.currentNode);
+          const r = range.getBoundingClientRect();
+          return { left: r.left, right: r.right, y: r.y + r.height / 2 };
+        }, word);
+        for (const x of [box.left + 1.5, (box.left + box.right) / 2, box.right - 1.5]) {
+          await cmdClick(x, box.y);
+          await expect(chip).toContainText(new RegExp(`:\\d+ ${word}\\W*$`));
+        }
+      }
+      // Past the end of the line there is no word, so it selects the line.
+      const end = await cell.evaluate((td) => {
+        const range = document.createRange();
+        range.selectNodeContents(td.querySelector(".blob-code-inner")!);
+        const r = range.getBoundingClientRect();
+        return { x: r.right + 40, y: r.y + r.height / 2 };
+      });
+      await cmdClick(end.x, end.y);
+      await expect(chip).toContainText(/:\d+\W*$/);
     }
   } finally {
-    await browser.context.close();
-    await daemon.kill();
+    try {
+      await browser?.context.close();
+    } finally {
+      await daemon.kill();
+    }
   }
 });
