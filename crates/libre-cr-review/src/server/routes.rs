@@ -485,7 +485,7 @@ fn apply_provider_patch(
         cfg.provider.max_tokens = n as u32;
     }
     if let Some(n) = p.get("temperature").and_then(|n| n.as_f64()) {
-        cfg.provider.temperature = n as f32;
+        cfg.provider.temperature = n;
     }
     if let Some(s) = p.get("endpoint").and_then(|s| s.as_str()) {
         cfg.provider.endpoint = s.to_string();
@@ -954,7 +954,7 @@ label.inline { display: flex; align-items: center; gap: 6px; font-weight: normal
     </div>
     <div id="temperatureField">
       <label for="temperature">Temperature</label>
-      <input id="temperature" name="temperature" type="number" step="0.05" min="0" max="2" />
+      <input id="temperature" name="temperature" type="number" step="any" min="0" max="2" />
     </div>
   </div>
 

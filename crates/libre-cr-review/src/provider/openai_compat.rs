@@ -80,13 +80,13 @@ pub struct OpenAICompatProvider {
     api_key: String,
     model: String,
     max_tokens: u32,
-    temperature: f32,
+    temperature: f64,
     endpoint: String,
     client: reqwest::Client,
 }
 
 impl OpenAICompatProvider {
-    pub fn new(api_key: String, model: String, max_tokens: u32, temperature: f32) -> Self {
+    pub fn new(api_key: String, model: String, max_tokens: u32, temperature: f64) -> Self {
         Self {
             id: "openai_compat".into(),
             api_key,

@@ -451,6 +451,8 @@ async fn config_limits_round_trip_and_reject_out_of_range() {
         .json()
         .await
         .unwrap();
+    // Exactly 0.2: a rounding artefact shows up in the config page's form.
+    assert_eq!(before["provider"]["temperature"], 0.2);
     assert_eq!(before["limits"]["max_tool_result_chars"], 20_000);
     assert_eq!(before["limits"]["replay_turn_chars"], 40_000);
 
