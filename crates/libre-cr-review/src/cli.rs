@@ -190,6 +190,7 @@ async fn run_serve(cfg: Config, cfg_path: PathBuf) -> Result<()> {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(&endpoint_path, format!("http://{}", info.addr));
+    let _ = restrict_to_owner(&endpoint_path);
     info!("review daemon listening on {}", info.addr);
     info.task
         .await
@@ -212,12 +213,18 @@ fn load_or_create_token(path: &std::path::Path) -> Result<String> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(path, &token)?;
+    restrict_to_owner(path)?;
+    Ok(token)
+}
+
+/// Make `path` readable by its owner only (0600). No-op off Unix.
+fn restrict_to_owner(path: &std::path::Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mut perms = std::fs::metadata(path)?.permissions();
-        perms.set_mode(0o600);
-        std::fs::set_permissions(path, perms)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     }
-    Ok(token)
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }

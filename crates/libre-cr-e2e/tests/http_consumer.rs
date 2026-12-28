@@ -54,6 +54,27 @@ async fn health_returns_ok() {
     );
 }
 
+/// `libre-cr doctor` warns about any other mode.
+#[cfg(unix)]
+#[tokio::test]
+async fn endpoint_file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(d) = spawn_or_skip("endpoint_file_is_private").await else {
+        return;
+    };
+    // The mode is set just after the file appears, so give it a moment.
+    let path = d.home.join(".config/libre-cr/endpoint");
+    let mut mode = 0;
+    for _ in 0..40 {
+        mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        if mode == 0o600 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("endpoint file is {mode:o}, expected 600");
+}
+
 #[tokio::test]
 async fn health_includes_code_daemon_state() {
     let Some(d) = spawn_or_skip("health_includes_code_daemon_state").await else {
