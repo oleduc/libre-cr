@@ -22,6 +22,10 @@ pub struct Hunk {
 /// three-dot form) — what a PR page shows. Two-dot compares the tips, so any
 /// commit the base branch gained after the PR forked appears as a bogus
 /// "deletion" in the PR.
+///
+/// Once a PR is merged with a merge commit, `from` contains `to` and the
+/// three-dot diff is empty. The diff is then taken from what `from` was just
+/// before that merge.
 pub async fn git_diff(
     repo_path: &Path,
     from_ref: &str,
@@ -32,6 +36,12 @@ pub async fn git_diff(
     validate_ref(from_ref)?;
     validate_ref(to_ref)?;
     let dots = if merge_base { "..." } else { ".." };
+    let before_merge = if merge_base {
+        base_before_merge(repo_path, from_ref, to_ref).await
+    } else {
+        None
+    };
+    let from_ref = before_merge.as_deref().unwrap_or(from_ref);
     let mut cmd = crate::git::command(repo_path);
     cmd.args(["diff", "--unified=3"])
         .arg(format!("{from_ref}{dots}{to_ref}"));
@@ -56,6 +66,54 @@ pub async fn git_diff(
     }
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     Ok(parse_unified(&text))
+}
+
+/// The commit `base` pointed at just before `head` was merged into it, or
+/// `None` when `head` isn't in `base` or got there without a merge commit.
+async fn base_before_merge(repo_path: &Path, base: &str, head: &str) -> Option<String> {
+    let git = |args: Vec<String>| async move {
+        let out = crate::git::command(repo_path)
+            .args(args)
+            .output()
+            .await
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let arg = |s: &str| s.to_string();
+    git(vec![
+        arg("merge-base"),
+        arg("--is-ancestor"),
+        arg(head),
+        arg(base),
+    ])
+    .await?;
+    // The merge is the oldest commit on the base branch's own line that has
+    // `head` behind it.
+    let range = format!("{head}..{base}");
+    let after_head = git(vec![
+        arg("rev-list"),
+        arg("--ancestry-path"),
+        range.clone(),
+        arg("--"),
+    ])
+    .await?;
+    let after_head: std::collections::HashSet<&str> = after_head.lines().collect();
+    let own_line = git(vec![
+        arg("rev-list"),
+        arg("--first-parent"),
+        arg("--parents"),
+        range,
+        arg("--"),
+    ])
+    .await?;
+    let merge = own_line
+        .lines()
+        .rfind(|l| l.split(' ').next().is_some_and(|c| after_head.contains(c)))?;
+    let commits: Vec<&str> = merge.split(' ').collect();
+    // commit, first parent, second parent
+    (commits.len() > 2).then(|| commits[1].to_string())
 }
 
 fn parse_unified(text: &str) -> Vec<DiffFile> {
@@ -148,6 +206,69 @@ index 0..1 100644
         let parsed = parse_unified(text);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].status, "added");
+    }
+
+    /// A repo where `pr` changed one file while `main` changed another.
+    fn repo_with_pr() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str| std::fs::write(dir.path().join(name), "x\n").unwrap();
+        git(dir.path(), &["init", "-q", "-b", "main"]);
+        write("start");
+        commit_all(dir.path());
+        git(dir.path(), &["switch", "-q", "-c", "pr"]);
+        write("from-pr");
+        commit_all(dir.path());
+        git(dir.path(), &["switch", "-q", "main"]);
+        write("from-main");
+        commit_all(dir.path());
+        dir
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    fn commit_all(dir: &Path) {
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "c"]);
+    }
+
+    async fn changed(dir: &Path) -> Vec<String> {
+        let files = git_diff(dir, "main", "pr", None, true).await.unwrap();
+        files.into_iter().map(|f| f.path).collect()
+    }
+
+    #[tokio::test]
+    async fn pr_diff_is_the_same_before_and_after_a_merge_commit() {
+        let dir = repo_with_pr();
+        assert_eq!(changed(dir.path()).await, ["from-pr"]);
+
+        git(dir.path(), &["merge", "-q", "--no-ff", "-m", "m", "pr"]);
+        assert_eq!(changed(dir.path()).await, ["from-pr"]);
+
+        // Later work on the base branch doesn't change what was merged.
+        std::fs::write(dir.path().join("later"), "x\n").unwrap();
+        commit_all(dir.path());
+        assert_eq!(changed(dir.path()).await, ["from-pr"]);
+    }
+
+    #[tokio::test]
+    async fn a_fast_forwarded_pr_has_no_merge_to_diff_against() {
+        let dir = repo_with_pr();
+        git(dir.path(), &["switch", "-q", "pr"]);
+        git(dir.path(), &["rebase", "-q", "main"]);
+        git(dir.path(), &["switch", "-q", "main"]);
+        git(dir.path(), &["merge", "-q", "--ff-only", "pr"]);
+        assert!(changed(dir.path()).await.is_empty());
     }
 
     #[test]

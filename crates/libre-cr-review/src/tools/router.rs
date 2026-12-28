@@ -274,6 +274,24 @@ impl ToolRouter {
         if narrowed {
             return Ok(diff);
         }
+        // Nothing between the base and the head. For a PR that is almost
+        // always "already merged without a merge commit", not "no changes".
+        let empty = diff
+            .get("files")
+            .and_then(|f| f.as_array())
+            .is_some_and(|f| f.is_empty());
+        if empty {
+            if let Some(map) = diff.as_object_mut() {
+                map.insert(
+                    "note".into(),
+                    serde_json::json!(
+                        "The base branch already contains every commit of this PR, so there is \
+                         no diff left to compute. Do not describe the PR as unchanged: use \
+                         git_log and git_show on its commits, and say the diff was unavailable."
+                    ),
+                );
+            }
+        }
         Ok(manifest_if_huge(diff))
     }
 
