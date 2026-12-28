@@ -191,7 +191,8 @@ on each one:
 - [ ] Selector warnings: none on React; on classic, only that review comments can't be read
 - [ ] Click selects a line; shift-click extends to a range; ✕ clears it
 - [ ] Cmd/Ctrl-click selects the word **under the pointer**. Try one near the end of a long line
-- [ ] Clicking a review comment selects it (React only)
+- [ ] Hovering a review thread shows "Ask about this", which selects the thread (React; also on the PR's Conversation tab)
+- [ ] Selecting a line that has a review thread quotes the code, not the comments: check the question's `get_selection` in the trace
 - [ ] Verbs gray out when the selection doesn't fit: Find callers needs a symbol, for instance
 - [ ] Highlights and annotations land on the right rows
 - [ ] The tour steps through the effects and scrolls to files below the fold
