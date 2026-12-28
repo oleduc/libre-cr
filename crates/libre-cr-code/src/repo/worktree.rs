@@ -8,7 +8,6 @@ use crate::util::{sanitize_ref, validate_ref};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
-use tokio::process::Command;
 use tokio::sync::Mutex;
 
 /// Per-(repo, ref) single-flight locks. Values are `Weak` so an entry dies
@@ -96,9 +95,7 @@ impl WorktreeManager {
             let fetched = rev_parse(&repo.local_path, "FETCH_HEAD").await?;
             let head = rev_parse(&wt_path, "HEAD").await.unwrap_or_default();
             if head != fetched {
-                let reset = Command::new("git")
-                    .arg("-C")
-                    .arg(&wt_path)
+                let reset = crate::git::command(&wt_path)
                     .args(["reset", "--hard", &fetched])
                     .output()
                     .await?;
@@ -117,9 +114,7 @@ impl WorktreeManager {
         self.fetch_ref(&repo.local_path, ref_name).await?;
 
         // git worktree add --detach <path> FETCH_HEAD
-        let add = Command::new("git")
-            .arg("-C")
-            .arg(&repo.local_path)
+        let add = crate::git::command(&repo.local_path)
             .args(["worktree", "add", "--detach"])
             .arg(&wt_path)
             .arg("FETCH_HEAD")
@@ -137,9 +132,7 @@ impl WorktreeManager {
     }
 
     async fn fetch_ref(&self, repo_path: &Path, ref_name: &str) -> Result<(), ToolError> {
-        let fetch_status = Command::new("git")
-            .arg("-C")
-            .arg(repo_path)
+        let fetch_status = crate::git::command(repo_path)
             .args(["fetch", "origin"])
             .arg(ref_name)
             .output()
@@ -168,9 +161,7 @@ impl WorktreeManager {
         let record = list.into_iter().find(|r| r.worktree_path == worktree_path);
         if let Some(rec) = &record {
             if let Some(repo) = self.registry.get_repo(&rec.repo_id)? {
-                let _ = Command::new("git")
-                    .arg("-C")
-                    .arg(&repo.local_path)
+                let _ = crate::git::command(&repo.local_path)
                     .args(["worktree", "remove", "--force"])
                     .arg(worktree_path)
                     .output()
@@ -238,9 +229,7 @@ pub async fn head_sha(dir: &Path) -> Result<String, ToolError> {
 }
 
 async fn rev_parse(dir: &Path, refspec: &str) -> Result<String, ToolError> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    let out = crate::git::command(dir)
         .args(["rev-parse", refspec])
         .output()
         .await?;
@@ -346,7 +335,15 @@ mod tests {
         let clone = tmp.path().join("clone");
         git(
             tmp.path(),
-            &["clone", "-q", origin.to_str().unwrap(), "clone"],
+            // Pinned so file contents match on Windows, where git defaults to CRLF.
+            &[
+                "clone",
+                "-q",
+                "-c",
+                "core.autocrlf=false",
+                origin.to_str().unwrap(),
+                "clone",
+            ],
         );
 
         let registry = Arc::new(RepoRegistry::open_in_memory().unwrap());

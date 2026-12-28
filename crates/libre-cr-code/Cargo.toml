@@ -32,7 +32,6 @@ gix = { workspace = true }
 dirs = { workspace = true }
 once_cell = { workspace = true }
 chrono = { workspace = true }
-shellexpand = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

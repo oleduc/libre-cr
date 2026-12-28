@@ -3,7 +3,7 @@
 //! Both `spawn` and `external` modes ultimately give us a writer-half and a
 //! reader-half speaking line-delimited JSON-RPC 2.0. We model that uniformly.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -148,7 +148,8 @@ fn code_daemon_log_path() -> Option<PathBuf> {
     Some(base.join("libre-cr").join("log").join("libre-cr-code.log"))
 }
 
-async fn connect_socket(path: &PathBuf) -> Result<Connection> {
+#[cfg(unix)]
+async fn connect_socket(path: &Path) -> Result<Connection> {
     let stream = tokio::net::UnixStream::connect(path)
         .await
         .map_err(|e| Error::Internal(format!("connect {}: {e}", path.display())))?;
@@ -158,4 +159,12 @@ async fn connect_socket(path: &PathBuf) -> Result<Connection> {
         writer: Box::new(w),
         child: None,
     })
+}
+
+#[cfg(not(unix))]
+async fn connect_socket(path: &Path) -> Result<Connection> {
+    Err(Error::Internal(format!(
+        "connect {}: code_daemon.mode = \"external\" needs Unix sockets, which this platform lacks; use \"spawn\"",
+        path.display()
+    )))
 }

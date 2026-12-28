@@ -97,11 +97,11 @@ browser; traces and screenshots are retained on failure
 
 ## CI matrix — what blocks merge
 
-`.github/workflows/ci.yml`, on every PR and push to `main`:
+`.github/workflows/ci.yml`, on every PR and every branch push:
 
 | Job | OS | Steps |
 |---|---|---|
-| `rust` | ubuntu, macos, windows | `cargo fmt --check` (ubuntu only) · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo test --workspace --all-features` with `RUSTFLAGS=-D warnings` and `LIBRE_CR_E2E_REQUIRED=1` |
+| `rust` | ubuntu, macos, windows | `cargo fmt --check` (ubuntu only) · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo test --workspace --all-features --no-fail-fast` with `RUSTFLAGS=-D warnings` and `LIBRE_CR_E2E_REQUIRED=1` |
 | `extension` | ubuntu | `pnpm install --frozen-lockfile` · `pnpm typecheck` · `pnpm test` |
 | `browser` | ubuntu | Playwright Chromium install · pre-`cargo build` of both daemons (cleaner failure surface) · `pnpm test:browser` with `LIBRE_CR_E2E_REQUIRED=1` |
 

@@ -25,6 +25,7 @@ pub async fn run_stdio(ctx: Arc<ToolContext>, registry: Arc<ToolRegistry>) -> an
 }
 
 /// Run an MCP server on a Unix socket. Accepts multiple connections.
+#[cfg(unix)]
 pub async fn run_socket(
     path: &std::path::Path,
     ctx: Arc<ToolContext>,
@@ -35,7 +36,6 @@ pub async fn run_socket(
     }
     let listener = tokio::net::UnixListener::bind(path)?;
     // Lock down to 0600.
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let perms = std::fs::Permissions::from_mode(0o600);
@@ -54,6 +54,16 @@ pub async fn run_socket(
             }
         });
     }
+}
+
+/// Unix sockets only; elsewhere the stdio transport is the one to use.
+#[cfg(not(unix))]
+pub async fn run_socket(
+    _path: &std::path::Path,
+    _ctx: Arc<ToolContext>,
+    _registry: Arc<ToolRegistry>,
+) -> anyhow::Result<()> {
+    anyhow::bail!("mcp-socket needs Unix sockets, which this platform lacks; use mcp-stdio")
 }
 
 /// Serve one line-delimited JSON-RPC connection. Generic over the transport

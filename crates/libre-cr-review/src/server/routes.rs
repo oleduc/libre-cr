@@ -668,66 +668,6 @@ async fn provider_detected() -> Json<DetectedCredentials> {
     })
 }
 
-#[cfg(test)]
-mod patch_tests {
-    use super::*;
-
-    /// A checkout that exists but is behind the PR head must not be treated as
-    /// ready: the session waits for the fetch instead of answering from code
-    /// the page no longer shows.
-    #[test]
-    fn a_worktree_behind_the_pr_head_is_not_ready() {
-        let (old, new) = (Some("aaa"), Some("bbb"));
-        // Never prepared: wait, and it is a first clone.
-        assert_eq!(worktree_freshness(false, None, new), (false, false));
-        // Prepared and on the commit the page shows: go.
-        assert_eq!(worktree_freshness(true, new, new), (true, false));
-        // Prepared, but on an older commit: wait, and call it an update.
-        assert_eq!(worktree_freshness(true, old, new), (false, true));
-        // Prepared at an unknown commit — an older daemon, or a prepare that
-        // could not report one. Refreshed rather than trusted.
-        assert_eq!(worktree_freshness(true, None, new), (false, true));
-        // The page states no SHA: nothing to compare, so nothing to redo.
-        assert_eq!(worktree_freshness(true, old, None), (true, false));
-    }
-
-    /// The failure this replaced: the same SHA arriving twice used to read as
-    /// "nothing changed" even when the checkout had never been moved to it.
-    #[test]
-    fn a_recorded_sha_does_not_make_an_unfetched_checkout_look_current() {
-        // Page and stored head agree — the old check's "no change" case — but
-        // the worktree is still on the previous commit.
-        assert_eq!(
-            worktree_freshness(true, Some("old"), Some("new")),
-            (false, true)
-        );
-    }
-
-    /// `save_tokens` creates or truncates whatever path this names, so a
-    /// caller holding the bearer token must not be able to choose it over
-    /// HTTP — it is `review.toml` only. (CodeRabbit, PR #6: path traversal.)
-    #[test]
-    fn provider_patch_cannot_move_the_chatgpt_token_file() {
-        let mut cfg = crate::config::Config::default();
-        let before = cfg.provider.chatgpt_token_file.clone();
-        let key = crate::storage::InstallKey::from_bytes([0u8; 32]);
-        apply_provider_patch(
-            &mut cfg,
-            &json!({"provider": {
-                "model": "gpt-5.6-sol",
-                "chatgpt_token_file": "/etc/cron.d/anything",
-            }}),
-            &key,
-        )
-        .unwrap();
-        assert_eq!(
-            cfg.provider.model, "gpt-5.6-sol",
-            "other fields still apply"
-        );
-        assert_eq!(cfg.provider.chatgpt_token_file, before);
-    }
-}
-
 /// Start a ChatGPT sign-in: generate PKCE, bind OpenAI's registered callback
 /// port, and hand back the authorize URL. The callback is awaited in the
 /// background so the request returns immediately — the UI polls
@@ -864,11 +804,11 @@ async fn pair(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(body): Json<PairBody>,
-) -> std::result::Result<Json<PairRedeemResponse>, Response<axum::body::Body>> {
+) -> Response<axum::body::Body> {
     match state.pairing.redeem_from(&body.code, peer.ip()).await {
         crate::pairing::RedeemOutcome::Ok => {}
         crate::pairing::RedeemOutcome::Invalid => {
-            return Err((StatusCode::UNAUTHORIZED, "unauthorized").into_response());
+            return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
         }
         crate::pairing::RedeemOutcome::RateLimited => {
             // 429 with Retry-After in seconds, matching the failure-window
@@ -876,7 +816,7 @@ async fn pair(
             let mut resp = (StatusCode::TOO_MANY_REQUESTS, "rate limited").into_response();
             resp.headers_mut()
                 .insert("retry-after", HeaderValue::from_static("60"));
-            return Err(resp);
+            return resp;
         }
     }
     if let Some(origin) = body.extension_origin.clone() {
@@ -894,12 +834,13 @@ async fn pair(
             }
         }
     }
-    Ok(Json(PairRedeemResponse {
+    Json(PairRedeemResponse {
         token: state.token.clone(),
         extension_origin: body
             .extension_origin
             .unwrap_or(state.extension_origin.clone()),
-    }))
+    })
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -1501,3 +1442,63 @@ label.inline { display: flex; align-items: center; gap: 6px; font-weight: normal
 </body>
 </html>
 "#;
+
+#[cfg(test)]
+mod patch_tests {
+    use super::*;
+
+    /// A checkout that exists but is behind the PR head must not be treated as
+    /// ready: the session waits for the fetch instead of answering from code
+    /// the page no longer shows.
+    #[test]
+    fn a_worktree_behind_the_pr_head_is_not_ready() {
+        let (old, new) = (Some("aaa"), Some("bbb"));
+        // Never prepared: wait, and it is a first clone.
+        assert_eq!(worktree_freshness(false, None, new), (false, false));
+        // Prepared and on the commit the page shows: go.
+        assert_eq!(worktree_freshness(true, new, new), (true, false));
+        // Prepared, but on an older commit: wait, and call it an update.
+        assert_eq!(worktree_freshness(true, old, new), (false, true));
+        // Prepared at an unknown commit — an older daemon, or a prepare that
+        // could not report one. Refreshed rather than trusted.
+        assert_eq!(worktree_freshness(true, None, new), (false, true));
+        // The page states no SHA: nothing to compare, so nothing to redo.
+        assert_eq!(worktree_freshness(true, old, None), (true, false));
+    }
+
+    /// The failure this replaced: the same SHA arriving twice used to read as
+    /// "nothing changed" even when the checkout had never been moved to it.
+    #[test]
+    fn a_recorded_sha_does_not_make_an_unfetched_checkout_look_current() {
+        // Page and stored head agree — the old check's "no change" case — but
+        // the worktree is still on the previous commit.
+        assert_eq!(
+            worktree_freshness(true, Some("old"), Some("new")),
+            (false, true)
+        );
+    }
+
+    /// `save_tokens` creates or truncates whatever path this names, so a
+    /// caller holding the bearer token must not be able to choose it over
+    /// HTTP — it is `review.toml` only. (CodeRabbit, PR #6: path traversal.)
+    #[test]
+    fn provider_patch_cannot_move_the_chatgpt_token_file() {
+        let mut cfg = crate::config::Config::default();
+        let before = cfg.provider.chatgpt_token_file.clone();
+        let key = crate::storage::InstallKey::from_bytes([0u8; 32]);
+        apply_provider_patch(
+            &mut cfg,
+            &json!({"provider": {
+                "model": "gpt-5.6-sol",
+                "chatgpt_token_file": "/etc/cron.d/anything",
+            }}),
+            &key,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.provider.model, "gpt-5.6-sol",
+            "other fields still apply"
+        );
+        assert_eq!(cfg.provider.chatgpt_token_file, before);
+    }
+}

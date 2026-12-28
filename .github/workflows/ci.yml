@@ -1,9 +1,18 @@
 name: CI
 
 on:
+  # Every branch, so a branch can be checked before it has a PR. The filter
+  # keeps tags out: those belong to release.yml.
   push:
-    branches: [main]
+    branches: ["**"]
+  # Still needed for PRs from forks, whose pushes don't run here.
   pull_request:
+
+# A newer push replaces the run in progress, except on main. The event name
+# keeps a branch's push run and its PR run from cancelling each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -36,13 +45,14 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test --workspace --all-features
+        # Run even after a lint failure, so one run reports both.
+        if: ${{ !cancelled() }}
+        # One run should show every failure, not just the first test binary's.
+        run: cargo test --workspace --all-features --no-fail-fast
 
   extension:
     name: Browser extension
     runs-on: ubuntu-latest
-    # Becomes meaningful in Phase 5 when the extension scaffold lands.
-    if: ${{ hashFiles('extension/package.json') != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -64,9 +74,7 @@ jobs:
     name: Browser E2E (Playwright)
     runs-on: ubuntu-latest
     # Loads the built extension into real Chromium and drives it against a
-    # spawned `libre-cr-review` daemon. Gated behind the same path-check as
-    # the extension job so a cold-clone CI still passes.
-    if: ${{ hashFiles('extension/package.json') != '' }}
+    # spawned `libre-cr-review` daemon.
     env:
       # Turn "binaries failed to build → skip" into a hard failure in CI so a
       # broken Rust build can't show green browser E2E.

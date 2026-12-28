@@ -3,7 +3,7 @@
 use crate::error::{ErrorCode, ToolError};
 use crate::repo::remote_url::canonicalize_remote_url;
 use crate::util::now_secs;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -91,11 +91,14 @@ impl RepoRegistry {
     fn migrate(&self) -> anyhow::Result<()> {
         let mut conn = self.conn.lock().unwrap();
         // Versioned, forward-refusing migrations — same pattern as the
-        // review daemon's `storage::migrations`.
-        conn.execute_batch(
+        // review daemon's `storage::migrations`, but several code daemons can
+        // share this file. Take the write lock before reading the version, or
+        // two first starts both see an empty database and one of them dies.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS _schema_version (version INTEGER NOT NULL PRIMARY KEY);",
         )?;
-        let current: i64 = conn.query_row(
+        let current: i64 = tx.query_row(
             "SELECT COALESCE(MAX(version), 0) FROM _schema_version",
             [],
             |r| r.get(0),
@@ -106,11 +109,10 @@ impl RepoRegistry {
             );
         }
         if current < 1 {
-            let tx = conn.transaction()?;
             tx.execute_batch(M0001)?;
             tx.execute("INSERT INTO _schema_version (version) VALUES (?1)", [1])?;
-            tx.commit()?;
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -352,6 +354,30 @@ mod tests {
         let reg = RepoRegistry::open_in_memory().unwrap();
         let err = reg.require_repo("github.com/missing/repo").unwrap_err();
         assert_eq!(err.code, ErrorCode::UnknownRepo);
+    }
+
+    /// Several daemons can start at once on a machine with no database yet,
+    /// each with its own connection.
+    #[test]
+    fn concurrent_first_opens_all_succeed() {
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let db = dir.path().join("state.db");
+            let barrier = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                let opens: Vec<_> = (0..8)
+                    .map(|_| {
+                        s.spawn(|| {
+                            barrier.wait();
+                            RepoRegistry::open(&db).map(drop)
+                        })
+                    })
+                    .collect();
+                for open in opens {
+                    open.join().unwrap().unwrap();
+                }
+            });
+        }
     }
 
     #[test]

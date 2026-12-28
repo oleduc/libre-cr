@@ -3,81 +3,24 @@
 //! `MockCodeDaemonClient`; this one closes the loop on Phase 3 wiring.
 //!
 //! Strategy:
-//!   1. Lazily run `cargo build --bin libre-cr-code` once per test process.
-//!   2. Locate the binary at `<target_dir>/libre-cr-code` via the test
-//!      executable's own location (`current_exe()` lives in
-//!      `<target>/<profile>/deps/`, two parents up is `<target>/<profile>`).
-//!   3. Build a `SpawnedClient` pointed at it, list tools, and call one against
+//!   1. Build the `libre-cr-code` binary once per test process.
+//!   2. Build a `SpawnedClient` pointed at it, list tools, and call one against
 //!      a temp-dir fixture repo to confirm tools/call round-trips.
 
-use std::path::PathBuf;
+mod common;
+
 use std::process::Command;
-use std::sync::Once;
 
 use libre_cr_review::code_daemon::SpawnedClient;
 use libre_cr_review::config::CodeDaemonConfig;
 use libre_cr_review::tools::code_daemon::CodeDaemonClient;
 use tempfile::TempDir;
 
-static BUILD: Once = Once::new();
-static BUILT_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Locate (and lazily build) the `libre-cr-code` binary.
-///
-/// Returns `None` if the binary can't be produced — in that case the test
-/// emits a skip message and returns early instead of failing. Concretely the
-/// inner `cargo build` runs once per process; if it succeeds we use the
-/// resulting binary, otherwise subsequent calls all return `None`. We *don't*
-/// poison the `Once` with a panic — that would make follow-up tests fail with
-/// "previously poisoned" instead of skipping cleanly.
-fn libre_cr_code_bin() -> Option<PathBuf> {
-    BUILD.call_once(|| {
-        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let output = Command::new(&cargo)
-            .args(["build", "-p", "libre-cr-code", "--bin", "libre-cr-code"])
-            .output();
-        match output {
-            Ok(o) if o.status.success() => {
-                BUILT_OK.store(true, std::sync::atomic::Ordering::SeqCst)
-            }
-            Ok(o) => {
-                eprintln!(
-                    "[spawned_daemon] cargo build failed:\n--- stdout ---\n{}\n--- stderr ---\n{}",
-                    String::from_utf8_lossy(&o.stdout),
-                    String::from_utf8_lossy(&o.stderr),
-                );
-            }
-            Err(e) => {
-                eprintln!("[spawned_daemon] could not spawn cargo: {e}");
-            }
-        }
-    });
-
-    if !BUILT_OK.load(std::sync::atomic::Ordering::SeqCst) {
-        return None;
-    }
-
-    let test_exe = std::env::current_exe().expect("current_exe");
-    let mut p = test_exe;
-    p.pop();
-    p.pop();
-    p.push(if cfg!(windows) {
-        "libre-cr-code.exe"
-    } else {
-        "libre-cr-code"
-    });
-    if !p.exists() {
-        eprintln!("[spawned_daemon] binary not found at {p:?}, skipping");
-        return None;
-    }
-    Some(p)
-}
-
 /// Skip-or-go helper — returns the config if the binary is available, prints
 /// a skip message and returns `None` otherwise. Tests using this should
 /// `return` on `None` so they're recorded as passing-but-no-op.
 fn spawn_config_or_skip(test_name: &str) -> Option<CodeDaemonConfig> {
-    let bin = match libre_cr_code_bin() {
+    let bin = match common::build::built_bin("libre-cr-code") {
         Some(b) => b,
         None => {
             // In CI (`LIBRE_CR_E2E_REQUIRED=1`) a missing binary is a hard

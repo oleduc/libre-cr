@@ -32,10 +32,8 @@ pub async fn git_diff(
     validate_ref(from_ref)?;
     validate_ref(to_ref)?;
     let dots = if merge_base { "..." } else { ".." };
-    let mut cmd = tokio::process::Command::new("git");
-    cmd.arg("-C")
-        .arg(repo_path)
-        .args(["diff", "--unified=3"])
+    let mut cmd = crate::git::command(repo_path);
+    cmd.args(["diff", "--unified=3"])
         .arg(format!("{from_ref}{dots}{to_ref}"));
     // `--` separator is always emitted, even with no paths, so any subsequent
     // accidentally-added arg won't be interpreted as a ref.

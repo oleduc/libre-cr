@@ -123,7 +123,7 @@ impl Config {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| dirs::home_dir().map(|h| h.join(".config")))
+            .or_else(|| libre_cr_common::home::home_dir().map(|h| h.join(".config")))
             .unwrap_or_else(|| PathBuf::from("."));
         base.join("libre-cr").join("code.toml")
     }
