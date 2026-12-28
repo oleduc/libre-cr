@@ -13,8 +13,15 @@ import { installEffectStyles } from "../../utils/presentation/page-styles";
 export default defineContentScript({
   matches: ["*://github.com/*/pull/*"],
   runAt: "document_idle",
-  main() {
+  main(ctx) {
     requestBuildCheck();
+    const currentPr = () => {
+      const pr = isPullRequestPage();
+      return pr && `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`;
+    };
+    /** The PR this tab shows, and whether it got here without a reload. */
+    let shown = currentPr();
+    let moved = false;
     let root: Root | null = null;
     let host: HTMLElement | null = null;
 
@@ -30,13 +37,12 @@ export default defineContentScript({
     };
 
     const init = () => {
-      const pr = isPullRequestPage();
-      if (!pr) {
+      const prUrl = currentPr();
+      if (!prUrl) {
         tearDown();
         return;
       }
       if (root) return; // already mounted
-      const prUrl = `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`;
       host = document.createElement("div");
       host.id = "libre-cr-root";
       // Avoid being affected by GitHub's CSS.
@@ -60,7 +66,7 @@ export default defineContentScript({
       shadow.appendChild(mount);
       document.documentElement.appendChild(host);
       root = createRoot(mount);
-      root.render(createElement(ContentApp, { prUrl, styleEl }));
+      root.render(createElement(ContentApp, { prUrl, styleEl, movedHere: moved }));
     };
 
     init();
@@ -72,6 +78,20 @@ export default defineContentScript({
     };
     document.addEventListener("turbo:render", onTurbo);
     document.addEventListener("turbo:load", onTurbo);
+    // Moving to another PR may fire neither, and a panel left on the old one
+    // would answer about the wrong PR.
+    const onMove = () => {
+      if (currentPr() === shown) return;
+      shown = currentPr();
+      moved = true;
+      onTurbo();
+    };
+    // Not WXT's `wxt:locationchange`: it comes before the address changes.
+    if ("navigation" in window) {
+      window.navigation.addEventListener("currententrychange", onMove, { signal: ctx.signal });
+    } else {
+      ctx.setInterval(onMove, 1000);
+    }
     window.addEventListener("pagehide", tearDown);
   },
 });

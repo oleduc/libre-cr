@@ -24,9 +24,11 @@ vi.mock("../utils/daemon/proxy", () => ({
 
 const comments = { comments: [], total: 0, truncated: false };
 const fetchComments = vi.fn();
+const fetchPage = vi.fn();
 let commentsElsewhere = true;
 vi.mock("../utils/github/scrape", () => ({
   fetchComments: (...args: unknown[]) => fetchComments(...args),
+  fetchPage: () => fetchPage(),
   scrapePr: () => ({
     data: { owner: "o", repo: "r", number: 1, title: "T" },
     warnings: [],
@@ -36,9 +38,13 @@ vi.mock("../utils/github/scrape", () => ({
 
 import { ContentApp } from "../components/ContentApp";
 
-const mount = () =>
+const mount = (movedHere?: boolean) =>
   render(
-    <ContentApp prUrl="https://github.com/o/r/pull/1" styleEl={document.createElement("style")} />,
+    <ContentApp
+      prUrl="https://github.com/o/r/pull/1"
+      styleEl={document.createElement("style")}
+      movedHere={movedHere}
+    />,
   );
 const openPanel = async () => {
   await waitFor(() => expect(posted).toHaveLength(1));
@@ -83,4 +89,12 @@ it("says so when they can't be read", async () => {
   await new Promise((r) => setTimeout(r, 50));
   expect(fetchComments).toHaveBeenCalledTimes(1);
   expect(posted).toHaveLength(1);
+});
+
+it("saves nothing about a PR it moved to and can't read", async () => {
+  // What the document holds may be the previous PR's.
+  fetchPage.mockResolvedValue(null);
+  mount(true);
+  await screen.findByText(/Could not read this PR's page/);
+  expect(posted).toHaveLength(0);
 });

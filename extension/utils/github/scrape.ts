@@ -164,14 +164,16 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
  * once the reviewer is using the panel. `null` means they couldn't be read.
  */
 export async function fetchComments(pr: PRLocation): Promise<ScrapedComments | null> {
+  const page = await fetchPage(`/${pr.owner}/${pr.repo}/pull/${pr.number}/changes`);
+  return page && extractComments(page.querySelector(EMBEDDED_DATA)?.textContent);
+}
+
+/** One of GitHub's pages as its server sends it. `null` if it can't be read. */
+export async function fetchPage(path: string = location.pathname): Promise<Document | null> {
   try {
-    const res = await fetch(
-      `${location.origin}/${pr.owner}/${pr.repo}/pull/${pr.number}/changes`,
-      { headers: { accept: "text/html" } },
-    );
+    const res = await fetch(location.origin + path, { headers: { accept: "text/html" } });
     if (!res.ok) return null;
-    const page = new DOMParser().parseFromString(await res.text(), "text/html");
-    return extractComments(page.querySelector(EMBEDDED_DATA)?.textContent);
+    return new DOMParser().parseFromString(await res.text(), "text/html");
   } catch {
     return null;
   }

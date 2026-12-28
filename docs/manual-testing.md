@@ -227,6 +227,7 @@ way you found it.
 - [ ] Drag and resize the panel; reload: the position and the conversation come back
 - [ ] "Re-scan page" keeps the conversation
 - [ ] Moving between the PR's tabs without a reload keeps the panel working
+- [ ] Following a link to another PR without a reload moves the panel to that PR: its title says so, and `get_pr_metadata` has the new PR's title and branches
 
 ### Popup
 

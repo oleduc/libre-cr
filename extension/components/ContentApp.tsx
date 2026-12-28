@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DaemonClient, DaemonError } from "../utils/daemon/client";
 import { daemonFetch } from "../utils/daemon/proxy";
 import { getDaemonAuth } from "../utils/daemon/storage";
-import { type ScrapeOutput, fetchComments, scrapePr } from "../utils/github/scrape";
+import { type ScrapeOutput, fetchComments, fetchPage, scrapePr } from "../utils/github/scrape";
 import type { Selection } from "../utils/selection";
 import { PANEL_STYLES } from "./styles";
 import { QaPanel } from "./QaPanel";
@@ -81,9 +81,12 @@ interface AppState {
 export interface ContentAppProps {
   prUrl: string;
   styleEl: HTMLStyleElement;
+  /** The tab loaded another page first and moved to this PR without a reload.
+   *  The document can still hold the other page's data, so ask the server. */
+  movedHere?: boolean;
 }
 
-export function ContentApp({ prUrl, styleEl }: ContentAppProps) {
+export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProps) {
   const [client, setClient] = useState<DaemonClient | null>(null);
   const [state, setState] = useState<AppState>({ status: "loading", warnings: [] });
   // null = undecided: the panel opens itself only when the PR has history
@@ -120,7 +123,17 @@ export function ContentApp({ prUrl, styleEl }: ContentAppProps) {
         { fetch: daemonFetch() },
       );
       setClient(c);
-      const scrape = scrapePr();
+      const page = movedHere ? await fetchPage() : document;
+      if (isCancelled()) return;
+      if (!page) {
+        setState({
+          status: "error",
+          message: "Could not read this PR's page. Reload the tab.",
+          warnings: [],
+        });
+        return;
+      }
+      const scrape = scrapePr(page);
       needsComments.current = scrape.commentsElsewhere ? scrape.data : null;
       if (scrape.data.owner && scrape.data.repo && scrape.data.number) {
         setPrSlug(`${scrape.data.owner}/${scrape.data.repo}#${scrape.data.number}`);
@@ -172,7 +185,7 @@ export function ContentApp({ prUrl, styleEl }: ContentAppProps) {
         });
       }
     },
-    [prUrl],
+    [prUrl, movedHere],
   );
 
   useEffect(() => {
