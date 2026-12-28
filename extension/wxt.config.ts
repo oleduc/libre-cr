@@ -1,7 +1,21 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { defineConfig } from "wxt";
+
+// Empty unless `.env.local` asks for it; see `utils/dev-reload.ts`. A function,
+// because WXT reads `.env.local` only after it has loaded this file.
+const startedAt = String(Date.now());
+const buildId = () => (process.env.LIBRE_CR_DEV_RELOAD === "1" ? startedAt : "");
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
+  vite: () => ({ define: { __LIBRE_CR_BUILD_ID__: JSON.stringify(buildId()) } }),
+  hooks: {
+    // Last, so a half-written build is never taken for a finished one.
+    "build:done": async (wxt) => {
+      if (buildId()) await writeFile(join(wxt.config.outDir, "build-id.txt"), buildId());
+    },
+  },
   manifest: {
     name: "Libre CR",
     description:

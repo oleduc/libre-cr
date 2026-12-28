@@ -14,8 +14,11 @@ import {
   type WsClientMsg,
   type WsServerMsg,
 } from "../utils/daemon/proxy";
+import { installDevReload } from "../utils/dev-reload";
 
 export default defineBackground(() => {
+  installDevReload();
+
   browser.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse) => {
     const msg = raw as Partial<FetchRequestMsg>;
     // Only relay messages are sent to this worker, so answering async (`true`)

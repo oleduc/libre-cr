@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createElement } from "react";
 
 import { ContentApp } from "../../components/ContentApp";
+import { requestBuildCheck } from "../../utils/dev-reload";
 import { isPullRequestPage } from "../../utils/github/detect";
 import { installEffectStyles } from "../../utils/presentation/page-styles";
 
@@ -13,6 +14,7 @@ export default defineContentScript({
   matches: ["*://github.com/*/pull/*"],
   runAt: "document_idle",
   main() {
+    requestBuildCheck();
     let root: Root | null = null;
     let host: HTMLElement | null = null;
 

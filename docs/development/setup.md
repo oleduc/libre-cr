@@ -127,6 +127,12 @@ pnpm dev            # WXT watch mode: rebuilds + launches Chromium with the
 pnpm dev:firefox    # same against Firefox
 ```
 
+To work in your own Chrome instead, put `LIBRE_CR_DEV_RELOAD=1` in
+`extension/.env.local`, run `pnpm build`, and load `extension/.output/chrome-mv3`
+once. After each later `pnpm build`, opening a PR page makes the extension reload
+itself; refresh that page once more to use the new build. Release builds don't
+contain this (see `utils/dev-reload.ts`).
+
 With `pnpm dev` running and a local `cargo run -p libre-cr-review -- serve`:
 
 1. Open a GitHub PR page in the WXT-launched browser.
