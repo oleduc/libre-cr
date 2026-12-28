@@ -18,7 +18,7 @@ machinery the pipeline will eventually enforce. Target design:
   |---|---|
   | `x86_64-unknown-linux-gnu` | ubuntu-latest |
   | `aarch64-unknown-linux-gnu` | ubuntu-latest + `gcc-aarch64-linux-gnu` cross-linker |
-  | `x86_64-apple-darwin` | macos-13 |
+  | `x86_64-apple-darwin` | macos-latest (cross-compiled) |
   | `aarch64-apple-darwin` | macos-latest |
   | `x86_64-pc-windows-msvc` | windows-latest |
 
