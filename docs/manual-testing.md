@@ -169,13 +169,19 @@ Run this for a release, a dependency update, or a change to how the extension
 reads GitHub's page. Use a small public PR with at least three changed files,
 one of them well below the fold. Don't submit reviews or comments on it.
 
-**GitHub serves more than one diff page.** Run "On the diff" and "Conversation"
-on each one:
+**GitHub serves several page layouts.** Run "On the diff" and "Conversation" on
+both diff pages, and "Review threads" everywhere threads appear:
 
-| Page | How to get it |
-|---|---|
-| Classic, `/files` | Signed out: a private window, with **Allow in Incognito** on for Libre CR in `chrome://extensions` |
-| React, `/changes` | Signed in |
+| Page | Layout | How to get it |
+|---|---|---|
+| Files changed, `/changes` | `changes` | Signed in |
+| Files changed, `/files` | `classic` | Signed out: a private window, with **Allow in Incognito** on for Libre CR in `chrome://extensions` |
+| Overview, `/pull/N` | `overview` | Signed in, with the preview on: **Try the Overview page** in the PR's header |
+| Conversation tab, `/pull/N` | `classic` | Signed in with the preview off (its **Preview** menu switches back), or signed out |
+| Comments panel, `?panel=comments` | `overview` | Signed in: the comments button, on Overview and on Files changed |
+
+The preview switch belongs to the GitHub account, not to the PR: put it back the
+way you found it.
 
 ### Pairing and options
 
@@ -193,7 +199,6 @@ on each one:
 - [ ] Clicking a deleted line quotes the deleted code, not the line that replaced it
 - [ ] Click selects a line; shift-click extends to a range; ✕ clears it
 - [ ] Cmd/Ctrl-click selects the word **under the pointer**. Try one near the end of a long line
-- [ ] Hovering a review thread shows "Ask about this", which selects the thread (React; also on the PR's Conversation tab)
 - [ ] Selecting a line that has a review thread quotes the code, not the comments: check the question's `get_selection` in the trace
 - [ ] Verbs gray out when the selection doesn't fit: Find callers needs a symbol, for instance
 - [ ] Highlights and annotations land on the right rows
@@ -202,6 +207,13 @@ on each one:
 - [ ] "Clear all effects", then "Show on diff" on an old answer (click its text to expand it) puts them back
 - [ ] A line the assistant highlights and then scrolls to keeps its colour, with the caption on the same line as the code
 - [ ] Muted: a new answer adds no effects
+
+### Review threads
+
+- [ ] Hovering a thread shows "Ask about this", which selects it with the right file, line and side. Try a range, a deleted line and a thread with replies
+- [ ] A comment on a whole file offers nothing, since there is no line to select
+- [ ] With the comments panel open on Files changed, both the panel's cards and the threads in the diff work
+- [ ] After going from Overview to Files changed without a reload, the assistant still knows about the review comments, and no warning appears
 
 ### Conversation
 

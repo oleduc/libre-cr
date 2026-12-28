@@ -137,6 +137,20 @@ their final names and schemas, returning `unsupported_language`. The seam:
 4. Integration test in `crates/libre-cr-review/tests/http_api.rs`; spec edit
    in `specs/04-review-daemon.md` § HTTP API.
 
+## Support or retire a GitHub page layout
+
+GitHub changes its pages one at a time and keeps the old ones for a while. Each
+layout is one module in `extension/utils/github/ui/` that says how that page
+draws a diff, a review thread and the PR's facts. The rest of the extension asks
+the registry (`ui/index.ts`) and never names a layout.
+
+1. **Add one:** write the module, add it to `LAYOUTS`, add
+   `tests/github-ui/<name>.test.ts` and a page in `e2e-browser/fixtures/`
+   (listed in `e2e-browser/helpers/server.ts`), both trimmed from GitHub's own
+   markup. Add it to the table in [manual-testing.md](../manual-testing.md).
+2. **Retire one:** delete those same files and lines. Tests that only need *a*
+   diff use `tests/helpers/diff.ts`, so nothing else should break.
+
 ## What NOT to do
 
 The condensed guardrail list (full rationale in

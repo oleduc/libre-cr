@@ -17,7 +17,7 @@ The extension owns no LLM logic, no code intelligence, no conversation persisten
 
 These elements ported as-is or with minor edits:
 
-- **GitHub adapter and selectors** (`src/platform/github/adapter.ts`, `selectors.ts`). The selector versioning and shadow-DOM-piercing approach are correct and worth preserving. Selector list will need refresh by the time we build — GitHub markup changes. (It did: `utils/github/selectors.ts` now covers both the classic server-rendered PR page and the React "changes" UI that `/pull/<n>/files` redirects to — title, base/head refs, per-file `table[aria-label="Diff for: …"]`, `td[data-line-number][data-diff-side]`, and the head SHA from the embedded page JSON. `SELECTOR_VERSION = 3`.)
+- **GitHub adapter and selectors** (`src/platform/github/adapter.ts`, `selectors.ts`). The selector versioning and shadow-DOM-piercing approach are correct and worth preserving. Selector list will need refresh by the time we build — GitHub markup changes. (It did: each layout GitHub serves now has its own module in `utils/github/ui/` — `classic` for the server-rendered pages, `changes` for the React diff that `/pull/<n>/files` redirects to, `overview` for the page replacing the Conversation tab — behind one registry, `ui/index.ts`. Layouts are matched per element, not per page, because one page can mix them. Retiring one means deleting its module, its test file, its browser fixture and their registry lines.)
 - **Facts come from the embedded payload; selectors are the fallback.** GitHub names branch refs with build-hashed CSS-module classes, and they rehashed in Nov 2026 (`PullRequestBranchName-module__branchName__SCtl2` → `branchName__a15saO prc-BranchName-BranchName-CMTaU`), nulling `base_branch`/`head_branch` and leaving `get_pr_diff` with nothing to diff. `scrape.ts` now reads title, author, both refs and the head SHA out of `script[data-target="react-app.embeddedData"]`, finding the pull-request object by shape — the only one with both `baseBranch` and `headBranch`, since the route key differs per view (`pullRequestsChangesRoute` on the diff, `pullRequestsLayoutRoute` on the conversation tab) and a sibling `stack` object carries a `baseBranch` of its own. The DOM selectors remain as a fallback, matched on the stable word (`a[class*="branchName"]`) rather than the hash. Description and `files_changed` are still DOM reads: neither is in the payload.
 - **Shadow DOM shell** (`createShadowRootUi`). Style isolation is required.
 - **Theme detection** (`src/ui/theme.ts`). GitHub dark/light + system-pref fallback.
@@ -180,8 +180,8 @@ React rewrites `className`; created on demand from a delegated `mouseover`
 rather than pre-injected, because comment threads are **virtualized** — only
 the mounted file's threads exist in the DOM at all.
 
-**Both tabs are supported**, and they are different DOMs — the same split as
-everywhere else in `selectors.ts`. The Conversation tab is the classic
+**Every tab is supported**, and they are different DOMs: one module each in
+`utils/github/ui/`. The Conversation tab is the classic
 server-rendered markup: a thread is `.js-resolvable-timeline-thread-container`,
 comments are `id="discussion_r<databaseId>"`, the path is the header link's
 text, and the thread carries **its own diff hunk** whose *last* numbered row is
@@ -189,6 +189,21 @@ the annotated line (`td.blob-num[data-line-number]`; `blob-num-deletion` = old
 side). A resolved thread there is collapsed behind `data-deferred-content-url`
 with no body in the DOM, so it yields no selection — the same practical limit
 as the changes tab, by a different mechanism.
+
+The **Overview page** (public preview since November 2026) replaces the
+Conversation tab. A thread is a card: an `article` whose heading links the file
+and reads `Line 49` or `Lines 36 - 47`, then a table of exactly the commented
+lines, then `[data-testid="review-thread"]` with comments as
+`id="discussion_r<databaseId>"`. The file's path is wrapped in invisible
+direction marks. A comment on a whole file has no line, and a collapsed card has
+no thread in the DOM, so neither yields a selection. The comments side panel
+shows the same cards, on Overview and next to the diff, with
+`paneldiscussion_r<databaseId>` ids.
+
+**Comments after an in-page navigation.** The embedded JSON describes the page
+that was loaded first. Going from Overview to Files changed without a reload
+leaves it without the review comments, so the extension fetches `/changes` once,
+when the panel is open, and reads them from there.
 
 **Verified selectors** for the React changes UI (read from a live PR,
 2026-09-10; CSS-module class names such as `ReviewThread-module__…` are

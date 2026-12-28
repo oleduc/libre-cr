@@ -82,8 +82,8 @@ three non-obvious tricks — don't fight them:
   `--headless=new` itself. First-time setup:
   `pnpm exec playwright install --with-deps chromium`.
 - **github.com route interception.** Tests never hit real GitHub: a
-  `page.route()` interception serves `e2e-browser/fixtures/pr-page.html` at
-  `https://github.com/foo/bar/pull/1`, so the manifest's
+  `page.route()` interception serves the pages in `e2e-browser/fixtures/`, one
+  per GitHub layout, under `https://github.com/foo/bar/pull/1`, so the manifest's
   `*://github.com/*/pull/*` content-script match fires for real. The daemon
   is spawned with `extension_origin = "https://github.com"` so CORS matches,
   and Private-Network-Access features are disabled via flags (an unpacked
@@ -103,7 +103,7 @@ browser; traces and screenshots are retained on failure
 |---|---|---|
 | `rust` | ubuntu, macos, windows | `cargo fmt --check` (ubuntu only) · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo test --workspace --all-features --no-fail-fast` with `RUSTFLAGS=-D warnings` and `LIBRE_CR_E2E_REQUIRED=1` |
 | `extension` | ubuntu | `pnpm install --frozen-lockfile` · `pnpm typecheck` · `pnpm test` |
-| `browser` | ubuntu | Playwright Chromium install · pre-`cargo build` of both daemons (cleaner failure surface) · `pnpm test:browser` with `LIBRE_CR_E2E_REQUIRED=1` |
+| `browser` | ubuntu | Playwright Chromium install · pre-`cargo build` of both daemons (cleaner failure surface) · `pnpm test:e2e` · `pnpm test:browser` with `LIBRE_CR_E2E_REQUIRED=1` |
 
 All jobs block merge. Locally, the pre-PR checklist in
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md) reproduces it.

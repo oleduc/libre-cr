@@ -109,8 +109,9 @@ Both SQLite stores (`crates/libre-cr-review/src/storage/migrations.rs`,
   `extension/e2e{,-browser}/` — never in a daemon crate.
 - **Fixture builders, not checked-in repos**: git fixtures are constructed
   programmatically (`crates/libre-cr-e2e/tests/common/git_fixture.rs`);
-  HTML fixtures for the browser suite are a single static page
-  (`extension/e2e-browser/fixtures/pr-page.html`).
+  HTML fixtures for the browser suite are one static page per GitHub layout
+  (`extension/e2e-browser/fixtures/`). Trim them from GitHub's own markup: a
+  page written to match our selectors can't show what they miss.
 - **No sleep-as-sync.** Wait on observable conditions with a deadline
   (endpoint-file polling in `tests/common/spawned_daemon.rs`). Short sleeps
   are acceptable only as the poll interval inside such a loop.
