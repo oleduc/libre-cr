@@ -50,6 +50,17 @@ const AGENT_HIDDEN_CODE_TOOLS: &[&str] = &[
 /// smaller *useful* thing, not the first slice of a large one.
 const DIFF_MANIFEST_THRESHOLD_CHARS: usize = 60_000;
 
+/// Add to a tool result's `note`, keeping what is already there.
+fn add_note(result: &mut serde_json::Value, text: &str) {
+    let note = match result.get("note").and_then(|n| n.as_str()) {
+        Some(earlier) => format!("{earlier} {text}"),
+        None => text.to_string(),
+    };
+    if let Some(map) = result.as_object_mut() {
+        map.insert("note".into(), note.into());
+    }
+}
+
 /// Replace a too-large diff with the list of files in it, each with its status
 /// and size, plus a note saying how to ask for content.
 fn manifest_if_huge(diff: serde_json::Value) -> serde_json::Value {
@@ -260,19 +271,16 @@ impl ToolRouter {
                     serde_json::json!(base.trim_start_matches("origin/")),
                 );
                 map.insert("base_ref_assumed".into(), serde_json::json!(true));
-                map.insert(
-                    "note".into(),
-                    serde_json::json!(format!(
-                        "The page did not state this PR's base branch, so the diff is against the \
+            }
+            add_note(
+                &mut diff,
+                &format!(
+                    "The page did not state this PR's base branch, so the diff is against the \
                      repository's default branch ({}). If the PR targets a different branch, this \
                      diff is wider than the PR — say so rather than reviewing it as the PR's own.",
-                        base.trim_start_matches("origin/")
-                    )),
-                );
-            }
-        }
-        if narrowed {
-            return Ok(diff);
+                    base.trim_start_matches("origin/")
+                ),
+            );
         }
         // Nothing between the base and the head. For a PR that is almost
         // always "already merged without a merge commit", not "no changes".
@@ -280,17 +288,24 @@ impl ToolRouter {
             .get("files")
             .and_then(|f| f.as_array())
             .is_some_and(|f| f.is_empty());
-        if empty {
-            if let Some(map) = diff.as_object_mut() {
-                map.insert(
-                    "note".into(),
-                    serde_json::json!(
-                        "The base branch already contains every commit of this PR, so there is \
-                         no diff left to compute. Do not describe the PR as unchanged: use \
-                         git_log and git_show on its commits, and say the diff was unavailable."
-                    ),
+        if narrowed {
+            if empty {
+                add_note(
+                    &mut diff,
+                    "No difference in these paths. Before saying the PR leaves them alone, call \
+                     get_pr_diff without `paths` to check that the PR's diff isn't empty as a whole.",
                 );
             }
+            return Ok(diff);
+        }
+        if empty {
+            add_note(
+                &mut diff,
+                "There is no net difference between the base branch and this PR. Usually the PR \
+                 was merged without a merge commit, so the base already has its changes. Do not \
+                 describe the PR as unchanged: look at its commits with git_log and git_show, and \
+                 say there was no diff to read.",
+            );
         }
         Ok(manifest_if_huge(diff))
     }
@@ -784,5 +799,69 @@ mod tests {
             })
             .await;
         assert!(!refused.ok);
+    }
+
+    /// Answers `git_diff` with `files`, and names `trunk` as the default branch.
+    struct FixedDiff(serde_json::Value);
+    #[async_trait::async_trait]
+    impl CodeDaemonClient for FixedDiff {
+        async fn list_tools(&self) -> crate::error::Result<Vec<ToolSchema>> {
+            Ok(vec![])
+        }
+        async fn call(
+            &self,
+            name: &str,
+            _input: serde_json::Value,
+        ) -> crate::error::Result<serde_json::Value> {
+            Ok(match name {
+                "git_diff" => serde_json::json!({ "files": self.0 }),
+                _ => serde_json::json!({ "default_branch": "trunk" }),
+            })
+        }
+    }
+
+    async fn pr_diff_note(
+        files: serde_json::Value,
+        pr_data: serde_json::Value,
+        input: serde_json::Value,
+    ) -> String {
+        let internal = InternalContext {
+            session_id: "s".into(),
+            pr_data,
+            selection: None,
+            store: crate::storage::Store::open_in_memory().unwrap(),
+        };
+        let diff = ToolRouter::new(
+            Arc::new(FixedDiff(files)),
+            vec![],
+            internal,
+            Some("/wt".into()),
+        )
+        .with_repo_id(Some("github.com/a/b".into()))
+        .pr_diff(&input)
+        .await
+        .unwrap();
+        diff["note"].as_str().unwrap_or_default().to_string()
+    }
+
+    #[tokio::test]
+    async fn an_empty_pr_diff_is_explained_and_a_real_one_is_not() {
+        let main = || serde_json::json!({"base_branch": "main"});
+        let none = serde_json::json!([]);
+        let some = serde_json::json!([{"path": "a.rs"}]);
+        let whole = || serde_json::json!({});
+        let one_path = serde_json::json!({"paths": ["a.rs"]});
+
+        let note = pr_diff_note(none.clone(), main(), whole()).await;
+        assert!(note.contains("no net difference"), "{note}");
+        let note = pr_diff_note(none.clone(), main(), one_path.clone()).await;
+        assert!(note.contains("without `paths`"), "{note}");
+        assert_eq!(pr_diff_note(some.clone(), main(), whole()).await, "");
+        assert_eq!(pr_diff_note(some, main(), one_path).await, "");
+
+        // A guessed base is still said to be guessed.
+        let note = pr_diff_note(none, serde_json::json!({}), whole()).await;
+        assert!(note.contains("default branch (trunk)"), "{note}");
+        assert!(note.contains("no net difference"), "{note}");
     }
 }

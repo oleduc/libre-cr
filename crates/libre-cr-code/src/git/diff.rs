@@ -36,6 +36,12 @@ pub async fn git_diff(
     validate_ref(from_ref)?;
     validate_ref(to_ref)?;
     let dots = if merge_base { "..." } else { ".." };
+    // Name both ends by commit: a checkout refreshed between the commands below
+    // would otherwise mix two versions of the PR.
+    let from = commit_of(repo_path, from_ref).await;
+    let to = commit_of(repo_path, to_ref).await;
+    let from_ref = from.as_deref().unwrap_or(from_ref);
+    let to_ref = to.as_deref().unwrap_or(to_ref);
     let before_merge = if merge_base {
         base_before_merge(repo_path, from_ref, to_ref).await
     } else {
@@ -66,6 +72,20 @@ pub async fn git_diff(
     }
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     Ok(parse_unified(&text))
+}
+
+/// The commit a ref names now. `None` leaves an unknown ref for `git diff` to
+/// report.
+async fn commit_of(repo_path: &Path, name: &str) -> Option<String> {
+    let out = crate::git::command(repo_path)
+        .args(["rev-parse", "--verify", "--quiet"])
+        .arg(format!("{name}^{{commit}}"))
+        .output()
+        .await
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// The commit `base` pointed at just before `head` was merged into it, or
@@ -259,6 +279,42 @@ index 0..1 100644
         std::fs::write(dir.path().join("later"), "x\n").unwrap();
         commit_all(dir.path());
         assert_eq!(changed(dir.path()).await, ["from-pr"]);
+    }
+
+    #[tokio::test]
+    async fn pr_diff_uses_the_prs_own_merge_among_several() {
+        let dir = repo_with_pr();
+        let d = dir.path();
+        let add = |name: &str| {
+            std::fs::write(d.join(name), "x\n").unwrap();
+            commit_all(d);
+        };
+        // The PR goes into another branch, and that one into main.
+        git(d, &["switch", "-q", "-c", "staging"]);
+        add("from-staging");
+        git(d, &["merge", "-q", "--no-ff", "-m", "m", "pr"]);
+        git(d, &["switch", "-q", "main"]);
+        add("while-staging");
+        git(d, &["merge", "-q", "--no-ff", "-m", "m", "staging"]);
+        assert_eq!(changed(d).await, ["from-pr"]);
+
+        // A later PR is merged the same way.
+        git(d, &["switch", "-q", "-c", "next"]);
+        add("from-next");
+        git(d, &["switch", "-q", "main"]);
+        add("while-next");
+        git(d, &["merge", "-q", "--no-ff", "-m", "m", "next"]);
+        assert_eq!(changed(d).await, ["from-pr"]);
+    }
+
+    #[tokio::test]
+    async fn a_plain_comparison_ignores_merges() {
+        let dir = repo_with_pr();
+        git(dir.path(), &["merge", "-q", "--no-ff", "-m", "m", "pr"]);
+        let files = git_diff(dir.path(), "main", "pr", None, false).await;
+        let paths: Vec<_> = files.unwrap().into_iter().map(|f| f.path).collect();
+        // Tip to tip, the PR branch lacks what main gained.
+        assert_eq!(paths, ["from-main"]);
     }
 
     #[tokio::test]
