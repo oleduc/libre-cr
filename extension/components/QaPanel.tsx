@@ -73,7 +73,10 @@ export function QaPanel(props: QaPanelProps) {
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [showFirstPair, setShowFirstPair] = useState(false);
   const [presentationsMuted, setPresentationsMuted] = useState(false);
-  const presentationRef = useRef(createPresentationManager());
+  // Built once: creating a manager resets the page's caption visibility, and
+  // `useRef(createPresentationManager())` would do that on every render.
+  const [presentationManager] = useState(() => createPresentationManager());
+  const presentationRef = useRef(presentationManager);
   // Which answer owns what is on the diff right now. The page shows one
   // answer's effects at a time — the mechanics already guarantee it, since
   // every path clears before it paints — but the reviewer scrolling a diff
