@@ -194,10 +194,9 @@ impl Drop for SpawnedDaemon {
     }
 }
 
-/// The limit is generous because a busy Windows runner has taken over 10 s to
-/// start a freshly built binary. A daemon that exits fails the wait at once.
+/// Wait for the daemon to publish its URL. One that exits fails the wait at once.
 async fn wait_for_endpoint(path: &Path, child: &mut Child) -> Result<String> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let deadline = super::give_up_at();
     let mut last_err = String::new();
     while std::time::Instant::now() < deadline {
         if let Some(status) = child.try_wait()? {
@@ -226,7 +225,7 @@ async fn wait_for_endpoint(path: &Path, child: &mut Child) -> Result<String> {
 /// Quick HTTP-client convenience for tests.
 pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(super::PATIENCE)
         .build()
         .expect("reqwest client")
 }

@@ -763,9 +763,10 @@ async fn unix_socket_transport() {
         .spawn()
         .expect("spawn mcp-socket");
 
-    // Wait up to ~2s for the socket file.
+    // Wait for the socket file.
     let mut connected = None;
-    for _ in 0..40 {
+    let deadline = common::give_up_at();
+    while std::time::Instant::now() < deadline {
         if sock.exists() {
             if let Ok(c) = McpSocketClient::connect(&sock).await {
                 connected = Some(c);
