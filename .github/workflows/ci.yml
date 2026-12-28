@@ -1,8 +1,11 @@
 name: CI
 
 on:
+  # Every branch, so a branch can be checked before it has a PR. The filter
+  # keeps tags out: those belong to release.yml.
   push:
-    branches: [main]
+    branches: ["**"]
+  # Still needed for PRs from forks, whose pushes don't run here.
   pull_request:
 
 env:
