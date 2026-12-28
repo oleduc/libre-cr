@@ -228,3 +228,16 @@ fn restrict_to_owner(path: &std::path::Path) -> Result<()> {
     let _ = path;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_install_gets_its_own_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = |name| load_or_create_token(&dir.path().join(name)).unwrap();
+        assert_ne!(token("a"), token("b"));
+        assert_eq!(token("a"), token("a"), "and keeps it");
+    }
+}

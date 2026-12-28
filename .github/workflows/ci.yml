@@ -102,5 +102,7 @@ jobs:
         # The browser E2E helpers also build these lazily, but pre-building
         # here makes the failure surface cleaner if the Rust side is broken.
         run: cargo build -p libre-cr-review --bin libre-cr-review -p libre-cr-code --bin libre-cr-code
+      - run: pnpm test:e2e
+        working-directory: extension
       - run: pnpm test:browser
         working-directory: extension

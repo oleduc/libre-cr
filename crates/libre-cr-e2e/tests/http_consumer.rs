@@ -906,8 +906,9 @@ async fn ws_ask_cancellation_persists_partial() {
                 text: "answer".into(),
             },
         },
+        // Longer than the test waits, so only the cancellation can end the turn.
         ScriptedEvent {
-            delay_ms: 10_000,
+            delay_ms: 2 * PATIENCE.as_millis() as u64,
             event: StreamEvent::TextDelta { text: "".into() },
         },
     ];

@@ -99,6 +99,29 @@ mod tests {
     }
 
     #[test]
+    fn nothing_random_repeats() {
+        let key = InstallKey::from_bytes([7u8; 32]);
+        // Reusing a nonce with one key breaks AES-GCM.
+        assert_ne!(
+            encrypt_value(&key, "x").unwrap(),
+            encrypt_value(&key, "x").unwrap()
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let new = |name| InstallKey::load_or_create(&dir.path().join(name)).unwrap();
+        assert_ne!(new("a").bytes, new("b").bytes);
+    }
+
+    /// Encrypted with aes-gcm 0.10.3, which wrote the keys people have saved.
+    #[test]
+    fn reads_a_value_stored_by_an_earlier_version() {
+        let key = InstallKey::from_bytes([7u8; 32]);
+        assert_eq!(
+            decrypt_value(&key, "AQEBAQEBAQEBAQEBBYqkxPXcnmulZKVfkuHhyATeNyiGtRyk9g==").unwrap(),
+            "sk-secret"
+        );
+    }
+
+    #[test]
     fn different_keys_fail() {
         let k1 = InstallKey::from_bytes([1u8; 32]);
         let k2 = InstallKey::from_bytes([2u8; 32]);
