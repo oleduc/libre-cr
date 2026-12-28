@@ -15,6 +15,7 @@ use std::time::Duration;
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixStream;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
@@ -226,16 +227,19 @@ impl McpClient {
 
 /// MCP client speaking over a Unix socket. Used by the
 /// `unix_socket_transport` test. The daemon owns the socket file lifecycle.
+#[cfg(unix)]
 pub struct McpSocketClient {
     next_id: AtomicU64,
     inner: Mutex<SocketInner>,
 }
 
+#[cfg(unix)]
 struct SocketInner {
     writer: tokio::net::unix::OwnedWriteHalf,
     reader: BufReader<tokio::net::unix::OwnedReadHalf>,
 }
 
+#[cfg(unix)]
 impl McpSocketClient {
     pub async fn connect(path: &std::path::Path) -> Result<Self> {
         let stream = UnixStream::connect(path)

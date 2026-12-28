@@ -15,7 +15,9 @@ mod common;
 
 use std::sync::Arc;
 
-use common::mcp_client::{code_bin_or_skip, McpClient, McpSocketClient};
+#[cfg(unix)]
+use common::mcp_client::McpSocketClient;
+use common::mcp_client::{code_bin_or_skip, McpClient};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -732,11 +734,9 @@ async fn bad_input_shape_errors() {
 
 // ─── unix socket transport ────────────────────────────────────────────────
 
+#[cfg(unix)]
 #[tokio::test]
 async fn unix_socket_transport() {
-    if cfg!(windows) {
-        return; // Unix-domain only.
-    }
     let Some(bin) = code_bin_or_skip("unix_socket_transport") else {
         return;
     };

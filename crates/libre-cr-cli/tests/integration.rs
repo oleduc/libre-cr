@@ -4,9 +4,12 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use libre_cr_cli::commands::{start, stop};
+#[cfg(unix)]
 use libre_cr_cli::supervisor::{RestartPolicy, SpawnSpec, Supervisor, SupervisorOutcome};
 use libre_cr_cli::{paths, proc};
 

@@ -679,8 +679,11 @@ remains deliberately unfixed. None of the open items block the demo path.
   the token is non-empty. (`/v1/config/validate` therefore confirms construction
   + a present credential, not a successful round-trip.) *(carried from round-1
   I24 intent; HTTP-level provider integration tests still thin.)*
-- **Windows `send_term` graceful stop** still wastes the deadline then hard-kills.
-  *(round-1 I20.)*
+- **Windows `send_term` graceful stop** — fixed once CI first ran on Windows.
+  Windows has no soft stop signal, so `send_term` now says so and callers kill
+  immediately instead of waiting out the deadline. The hard kill was itself a
+  no-op and every PID read as alive, so `stop` never stopped anything; both now
+  use the Win32 process API. *(round-1 I20.)*
 - **Log rotation: decided against.** Logs grow unbounded — the daemons write to
   stderr and the supervisor appends that stream to disk with no rotation or
   retention. Not a defect to fix: for a local single-user tool `libre-cr logs`

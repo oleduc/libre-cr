@@ -196,9 +196,10 @@ impl Supervisor {
             let status = tokio::select! {
                 s = child.wait() => s,
                 _ = &mut cancel => {
-                    // Graceful: SIGTERM, wait up to 5s, then SIGKILL.
-                    if pid > 0 {
-                        let _ = proc::send_term(pid);
+                    // Graceful: SIGTERM, wait up to 5s, then SIGKILL. If the
+                    // soft signal can't be sent (Windows), kill right away.
+                    if pid > 0 && proc::send_term(pid).is_err() {
+                        let _ = child.start_kill();
                     }
                     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
                     let waited = tokio::time::timeout_at(deadline, child.wait()).await;

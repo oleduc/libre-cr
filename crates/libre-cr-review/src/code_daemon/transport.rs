@@ -148,6 +148,7 @@ fn code_daemon_log_path() -> Option<PathBuf> {
     Some(base.join("libre-cr").join("log").join("libre-cr-code.log"))
 }
 
+#[cfg(unix)]
 async fn connect_socket(path: &PathBuf) -> Result<Connection> {
     let stream = tokio::net::UnixStream::connect(path)
         .await
@@ -158,4 +159,12 @@ async fn connect_socket(path: &PathBuf) -> Result<Connection> {
         writer: Box::new(w),
         child: None,
     })
+}
+
+#[cfg(not(unix))]
+async fn connect_socket(path: &PathBuf) -> Result<Connection> {
+    Err(Error::Internal(format!(
+        "connect {}: code_daemon.mode = \"external\" needs Unix sockets, which this platform lacks; use \"spawn\"",
+        path.display()
+    )))
 }
