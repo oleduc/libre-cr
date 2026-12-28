@@ -33,7 +33,12 @@ button[data-libre-cr-tag="ask"] {
 }
 button[data-libre-cr-tag="ask"]:hover { background: #eaeef2; }
 tr[data-libre-cr-flash] > td { animation: libre-cr-flash 1.4s ease-out; }
-@keyframes libre-cr-flash { 0%, 40% { background: rgba(9, 105, 218, 0.35); } 100% { background: transparent; } }
+/* A shadow, not a background: a highlighted row's background is !important,
+   which beats an animation. */
+@keyframes libre-cr-flash {
+  0%, 40% { box-shadow: inset 0 0 0 100vmax rgba(9, 105, 218, 0.35); }
+  100% { box-shadow: inset 0 0 0 100vmax transparent; }
+}
 `;
 
 /** Install the effect styles into `doc` once. Safe to call repeatedly. */

@@ -183,6 +183,9 @@ export function annotateLine(
   return { ok: true, effect_id: effectId };
 }
 
+/** Rows flashing now, with the timer that ends each flash. */
+const flashes = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+
 /** scroll_to — scroll to the row + brief flash highlight. */
 export function scrollTo(
   ctx: PresentationContext,
@@ -204,8 +207,11 @@ export function scrollTo(
   const effectId = ctx.nextEffectId();
   // Its own attribute: the row may already be highlighted, and overwriting
   // that tag would strip the highlight's colour and its caption's style.
+  clearTimeout(flashes.get(row));
+  row.removeAttribute("data-libre-cr-flash");
+  void row.offsetWidth; // so a second flash starts over
   row.setAttribute("data-libre-cr-flash", "");
-  setTimeout(() => row.removeAttribute("data-libre-cr-flash"), 1400);
+  flashes.set(row, setTimeout(() => row.removeAttribute("data-libre-cr-flash"), 1400));
   return { ok: true, effect_id: effectId };
 }
 

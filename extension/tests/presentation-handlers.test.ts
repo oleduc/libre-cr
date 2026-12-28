@@ -76,6 +76,22 @@ describe("presentation handlers", () => {
     }
   });
 
+  it("a second flash on the same row lasts as long as the first", () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = makeContext();
+      scrollTo(ctx, { file: "src/auth.ts", line: 12 });
+      vi.advanceTimersByTime(1200);
+      scrollTo(ctx, { file: "src/auth.ts", line: 12 });
+      vi.advanceTimersByTime(1200);
+      expect(document.querySelector("[data-libre-cr-flash]")).not.toBeNull();
+      vi.advanceTimersByTime(300);
+      expect(document.querySelector("[data-libre-cr-flash]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("open_link rejects javascript:, data:, and file: URLs", () => {
     const ctx = makeContext();
     for (const bad of [

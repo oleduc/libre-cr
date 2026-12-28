@@ -125,6 +125,20 @@ test.describe("presentation tools", () => {
       ).count();
       expect(colorClassed).toBe(2);
 
+      // The caption shares the code's line rather than taking one of its own.
+      const height = (text: string) =>
+        page.locator("tr", { hasText: text }).evaluate((r) => r.getBoundingClientRect().height);
+      expect(await height("function login")).toBeLessThan((await height("interface User")) * 1.5);
+
+      // A flash has to show on a highlighted row, whose own background wins
+      // over any animated one.
+      const shadow = () =>
+        taggedRow.first().evaluate((r) => getComputedStyle(r.cells[2]!).boxShadow);
+      const still = await shadow();
+      await taggedRow.first().evaluate((r) => r.setAttribute("data-libre-cr-flash", ""));
+      expect(await shadow()).not.toBe(still);
+      await taggedRow.first().evaluate((r) => r.removeAttribute("data-libre-cr-flash"));
+
       // Footer counter reflects the effect.
       await expect
         .poll(
