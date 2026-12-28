@@ -73,7 +73,7 @@
 
 ### Browser extension
 
-- Runs on GitHub PR pages (Manifest V3 content script + service worker).
+- Shows itself on GitHub PR pages (Manifest V3 content script + service worker).
 - Detects PR context and scrapes PR data from the DOM (carries over from POC).
 - Mounts a Shadow-DOM-isolated UI shell with floating widgets.
 - Captures user selections in the diff (lines, ranges, files).

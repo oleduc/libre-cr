@@ -4,7 +4,7 @@
 // Chromium and drive it against:
 //   - a Playwright `page.route()` interception that serves a fixture HTML
 //     file at `https://github.com/foo/bar/pull/1` (so the manifest's
-//     `*://github.com/*/pull/*` match fires without requiring real GitHub),
+//     `*://github.com/*` match fires without requiring real GitHub),
 //   - a freshly-spawned `libre-cr-review` daemon configured with the mock
 //     provider so the WS round-trip is deterministic.
 //

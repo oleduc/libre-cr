@@ -84,7 +84,7 @@ three non-obvious tricks — don't fight them:
 - **github.com route interception.** Tests never hit real GitHub: a
   `page.route()` interception serves the pages in `e2e-browser/fixtures/`, one
   per GitHub layout, under `https://github.com/foo/bar/pull/1`, so the manifest's
-  `*://github.com/*/pull/*` content-script match fires for real. The daemon
+  `*://github.com/*` content-script match fires for real. The daemon
   is spawned with `extension_origin = "https://github.com"` so CORS matches,
   and Private-Network-Access features are disabled via flags (an unpacked
   `--load-extension` doesn't get the PNA exemption installed extensions get).

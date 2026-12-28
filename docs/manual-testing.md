@@ -228,6 +228,8 @@ way you found it.
 - [ ] "Re-scan page" keeps the conversation
 - [ ] Moving between the PR's tabs without a reload keeps the panel working
 - [ ] Following a link to another PR without a reload moves the panel to that PR: its title says so, and `get_pr_metadata` has the new PR's title and branches
+- [ ] Opening a PR from the repository's PR list, without a refresh, shows the CR button; going back to the list removes it
+- [ ] Other GitHub pages (home, a repository, an issue) show nothing of Libre CR
 
 ### Popup
 

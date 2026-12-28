@@ -1,4 +1,4 @@
-// Content script — runs on GitHub PR pages.
+// Content script — loads on every GitHub page, and shows itself on PR pages.
 // Implements the lifecycle from `specs/05-browser-extension.md`
 // § Content Script Lifecycle.
 
@@ -11,7 +11,9 @@ import { isPullRequestPage } from "../../utils/github/detect";
 import { installEffectStyles } from "../../utils/presentation/page-styles";
 
 export default defineContentScript({
-  matches: ["*://github.com/*/pull/*"],
+  // Not only PR pages: GitHub opens a PR from its lists without reloading, and
+  // Chrome injects content scripts only when a page loads.
+  matches: ["*://github.com/*"],
   runAt: "document_idle",
   main(ctx) {
     requestBuildCheck();

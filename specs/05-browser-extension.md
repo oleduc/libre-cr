@@ -46,7 +46,7 @@ Styling is a hand-written CSS string injected into the panel's shadow root, plus
   "permissions": ["storage"],
   "host_permissions": ["*://github.com/*", "http://127.0.0.1/*", "http://localhost/*"],
   "content_scripts": [{
-    "matches": ["*://github.com/*/pull/*", "*://github.com/*/pull/*/files*"],
+    "matches": ["*://github.com/*"],
     "js": ["content-script.js"],
     "run_at": "document_idle"
   }],
@@ -55,6 +55,8 @@ Styling is a hand-written CSS string injected into the panel's shadow root, plus
   "action": { "default_popup": "popup.html" }
 }
 ```
+
+The content script loads on every GitHub page, because GitHub opens a PR from its lists without reloading and Chrome injects content scripts only when a page loads. Outside a PR it only listens for navigation: it adds nothing to the page, reads nothing from it and doesn't contact the daemon.
 
 `host_permissions` **does** include loopback, and daemon calls **are** relayed through the background service worker. Both were forced by the same discovery: a content script's `fetch` carries the *page's* origin and the page's CSP, and github.com's `connect-src` excludes `127.0.0.1`, so direct calls never left the browser. See § Transport from a Content Script, and `CHANGELOG-TESTING.md` for the diagnosis.
 
@@ -104,7 +106,7 @@ We default to **B**, fall back to **A** when **B** isn't workable. Manual paste 
 ```
 content-script load
   ─→ Wait for hydration (existing waitForElement pattern)
-  ─→ Detect platform; bail if not a PR page
+  ─→ Detect platform; if not a PR page, wait for a move to one
   ─→ Read endpoint + token from storage; if missing, show "Not paired" banner
   ─→ Scrape PR data: context (owner/repo/number/branches), description, comments, diff
   ─→ POST /v1/sessions with the scraped data

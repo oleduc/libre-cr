@@ -27,7 +27,7 @@ pnpm zip             # zipped artifact for the Web Store
 ## Layout
 
 - `entrypoints/background.ts` — service worker.
-- `entrypoints/content/` — content script that runs on PR pages.
+- `entrypoints/content/` — content script; loads on all of github.com, shows itself on PR pages.
 - `entrypoints/popup/` — toolbar popup.
 - `entrypoints/options/` — options page.
 
