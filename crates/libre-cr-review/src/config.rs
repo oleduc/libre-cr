@@ -280,7 +280,7 @@ impl Config {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| dirs::home_dir().map(|h| h.join(".config")))
+            .or_else(|| libre_cr_common::home::home_dir().map(|h| h.join(".config")))
             .unwrap_or_else(|| PathBuf::from("."));
         base.join("libre-cr").join("review.toml")
     }
@@ -387,8 +387,7 @@ pub fn suggested_max_tokens(context_tokens: u64, max_output_tokens: Option<u64>)
 }
 
 pub fn expand_path(s: &str) -> PathBuf {
-    let expanded = shellexpand::tilde(s).to_string();
-    PathBuf::from(expanded)
+    libre_cr_common::home::expand_tilde(s)
 }
 
 #[cfg(test)]

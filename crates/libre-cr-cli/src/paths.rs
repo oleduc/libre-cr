@@ -106,10 +106,7 @@ pub fn ensure_dirs() -> Result<()> {
 
 fn home() -> PathBuf {
     // Honor `$HOME` first so integration tests can sandbox the entire tree.
-    if let Some(h) = std::env::var_os("HOME") {
-        return PathBuf::from(h);
-    }
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+    libre_cr_common::home::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn base_config() -> PathBuf {

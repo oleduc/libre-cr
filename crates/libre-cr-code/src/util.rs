@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Resolve a user-relative path like `~/foo` or `~/.config/x` to absolute.
 pub fn expand_path(s: &str) -> PathBuf {
-    PathBuf::from(shellexpand::tilde(s).into_owned())
+    libre_cr_common::home::expand_tilde(s)
 }
 
 /// Reject paths that escape `repo_path` via `..`, absolute paths, or symlinks

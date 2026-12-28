@@ -20,9 +20,7 @@ pub async fn git_show(
 ) -> Result<ShowResult, ToolError> {
     validate_ref(sha)?;
     // Header via `git show -s --format=...`
-    let header = tokio::process::Command::new("git")
-        .arg("-C")
-        .arg(repo_path)
+    let header = crate::git::command(repo_path)
         .args(["show", "-s", "--format=%an%n%at%n%B", sha])
         .output()
         .await
@@ -47,12 +45,8 @@ pub async fn git_show(
     // Diff via `git show --format= sha -- [file]`. The `--` separator is
     // always present so a path with a leading `-` is never interpreted as
     // an option.
-    let mut cmd = tokio::process::Command::new("git");
-    cmd.arg("-C")
-        .arg(repo_path)
-        .args(["show", "--format="])
-        .arg(sha)
-        .arg("--");
+    let mut cmd = crate::git::command(repo_path);
+    cmd.args(["show", "--format="]).arg(sha).arg("--");
     if let Some(f) = file {
         cmd.arg(f);
     }

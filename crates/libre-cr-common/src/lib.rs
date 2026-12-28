@@ -9,6 +9,7 @@
 //! lives here. Higher-level domain types stay in their owning crate.
 
 pub mod error;
+pub mod home;
 pub mod http_api;
 pub mod selection;
 pub mod version;

@@ -22,8 +22,8 @@ pub async fn git_blame(
     start_line: Option<u32>,
     end_line: Option<u32>,
 ) -> Result<Vec<BlameLine>, ToolError> {
-    let mut cmd = tokio::process::Command::new("git");
-    cmd.arg("-C").arg(repo_path).args(["blame", "--porcelain"]);
+    let mut cmd = crate::git::command(repo_path);
+    cmd.args(["blame", "--porcelain"]);
     if let (Some(s), Some(e)) = (start_line, end_line) {
         cmd.arg(format!("-L{},{}", s, e));
     } else if let Some(s) = start_line {
