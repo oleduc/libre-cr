@@ -20,6 +20,24 @@ export interface SelectionLayerProps {
   enabled?: boolean;
 }
 
+/** Which character of the cell's text was clicked. Past the end of the line
+ *  this is the text's length, which names no identifier. */
+function columnAt(cell: Element, ev: MouseEvent): number {
+  const doc = cell.ownerDocument as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  const pos = doc.caretPositionFromPoint?.(ev.clientX, ev.clientY);
+  // Chrome before 128 has only the older call.
+  const range = pos ? null : doc.caretRangeFromPoint?.(ev.clientX, ev.clientY);
+  const node = pos?.offsetNode ?? range?.startContainer;
+  if (!node || !cell.contains(node)) return 0;
+  const before = doc.createRange();
+  before.selectNodeContents(cell);
+  before.setEnd(node, pos?.offset ?? range?.startOffset ?? 0);
+  return before.toString().length;
+}
+
 export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps) {
   // The handler is read through a ref so this effect depends on `enabled`
   // alone. Depending on the callback's identity made a caller that builds it
@@ -65,20 +83,7 @@ export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps
           (target as Element | null)?.closest?.("tr")?.querySelector?.(CODE_CELL_SEL);
         if (td) {
           const text = td.textContent ?? "";
-          // Best-effort column: use mouse offset proportional to text length.
-          const rect = (td as HTMLElement).getBoundingClientRect();
-          // A zero-width rect (hidden cell, jsdom) would make the ratio NaN
-          // and silently disable symbol picking — fall back to column 0.
-          const col =
-            rect.width > 0
-              ? Math.max(
-                  0,
-                  Math.min(
-                    text.length - 1,
-                    Math.floor(((ev.clientX - rect.left) / rect.width) * text.length),
-                  ),
-                )
-              : 0;
+          const col = columnAt(td, ev);
           const ident = pickIdentifier(text, col);
           if (ident) {
             onSelect({
