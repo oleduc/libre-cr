@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use crate::error::{Error, Result};
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const M0001: &str = r#"
 CREATE TABLE IF NOT EXISTS _schema_version (
@@ -82,6 +82,27 @@ const M0004: &str = r#"
 ALTER TABLE sessions ADD COLUMN worktree_sha TEXT;
 "#;
 
+// 0005 — keep the search index in step with `turns`.
+//
+// `turns_fts` only stores the index; its text lives in `turns`. FTS5 therefore
+// needs the *old* text to drop a row's words, which only a trigger still has.
+// Without these, an edited note was still found by its old words and not by its
+// new ones, and a deleted row's words could resurface on a later turn that
+// reused its rowid. The rebuild repairs databases that already drifted.
+const M0005: &str = r#"
+CREATE TRIGGER turns_fts_update AFTER UPDATE OF question, answer, user_content ON turns BEGIN
+  INSERT INTO turns_fts(turns_fts, rowid, question, answer, user_content)
+    VALUES ('delete', old.rowid, old.question, old.answer, old.user_content);
+  INSERT INTO turns_fts(rowid, question, answer, user_content)
+    VALUES (new.rowid, new.question, new.answer, new.user_content);
+END;
+CREATE TRIGGER turns_fts_delete AFTER DELETE ON turns BEGIN
+  INSERT INTO turns_fts(turns_fts, rowid, question, answer, user_content)
+    VALUES ('delete', old.rowid, old.question, old.answer, old.user_content);
+END;
+INSERT INTO turns_fts(turns_fts) VALUES ('rebuild');
+"#;
+
 pub fn run_migrations(conn: &mut Connection) -> Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
     // Read current version (0 if none)
@@ -125,6 +146,12 @@ pub fn run_migrations(conn: &mut Connection) -> Result<()> {
         tx.execute("INSERT INTO _schema_version (version) VALUES (?1)", [4])?;
         tx.commit()?;
     }
+    if current < 5 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(M0005)?;
+        tx.execute("INSERT INTO _schema_version (version) VALUES (?1)", [5])?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -142,6 +169,35 @@ mod tests {
         assert_eq!(v, SCHEMA_VERSION);
         // Idempotent
         run_migrations(&mut c).unwrap();
+    }
+
+    #[test]
+    fn upgrade_repairs_a_drifted_search_index() {
+        let mut c = Connection::open_in_memory().unwrap();
+        run_migrations(&mut c).unwrap();
+        // Back to version 4, holding a note edited before the triggers existed.
+        c.execute_batch(
+            "DROP TRIGGER turns_fts_update; DROP TRIGGER turns_fts_delete;
+             DELETE FROM _schema_version WHERE version = 5;
+             INSERT INTO sessions (session_id, pr_url, pr_owner, pr_repo, pr_number, pr_data,
+                                   created_at, last_active_at)
+               VALUES ('s', 'u', 'o', 'r', 1, '{}', 0, 0);
+             INSERT INTO turns (turn_id, session_id, ordinal, kind, status, user_content, created_at)
+               VALUES ('t', 's', 0, 'note', 'complete', 'before', 0);
+             INSERT INTO turns_fts(rowid, user_content) SELECT rowid, user_content FROM turns;
+             UPDATE turns SET user_content = 'after';",
+        )
+        .unwrap();
+        run_migrations(&mut c).unwrap();
+        let hits = |q: &str| -> i64 {
+            c.query_row(
+                "SELECT COUNT(*) FROM turns_fts WHERE turns_fts MATCH ?1",
+                [q],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!((hits("before"), hits("after")), (0, 1));
     }
 
     #[test]

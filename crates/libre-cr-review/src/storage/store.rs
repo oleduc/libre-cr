@@ -939,6 +939,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fts_search_follows_note_edits_and_deletes() {
+        let s = Store::open_in_memory().unwrap();
+        let sess = s
+            .upsert_session("https://github.com/a/b/pull/5", serde_json::json!({}))
+            .await
+            .unwrap();
+        let sid = &sess.session_id;
+        let id = s
+            .create_note(sid, "original wording", Severity::Info, None)
+            .await
+            .unwrap();
+        s.update_note(sid, &id, Some("replacement text"), None)
+            .await
+            .unwrap();
+        assert!(s.search_global("original", 5).await.unwrap().is_empty());
+        assert_eq!(s.search_global("replacement", 5).await.unwrap().len(), 1);
+
+        // The next note reuses the deleted one's rowid; it must not inherit
+        // its words.
+        s.delete_note(sid, &id).await.unwrap();
+        s.create_note(sid, "unrelated", Severity::Info, None)
+            .await
+            .unwrap();
+        assert!(s.search_global("replacement", 5).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn fts_search_tolerates_hyphens_and_quotes() {
         let store = Store::open_in_memory().unwrap();
         let sess = store
