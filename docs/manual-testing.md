@@ -195,9 +195,10 @@ on each one:
 - [ ] Selecting a line that has a review thread quotes the code, not the comments: check the question's `get_selection` in the trace
 - [ ] Verbs gray out when the selection doesn't fit: Find callers needs a symbol, for instance
 - [ ] Highlights and annotations land on the right rows
-- [ ] The tour steps through the effects and scrolls to files below the fold
+- [ ] On a fresh answer, the tour steps through the effects and scrolls to files below the fold
 - [ ] "Captions off" hides the captions, and "Captions on" brings them back
-- [ ] "Clear all effects", then "On the diff" on an old answer puts them back
+- [ ] "Clear all effects", then "Show on diff" on an old answer (click its text to expand it) puts them back
+- [ ] A line the assistant highlights and then scrolls to keeps its colour, with the caption on the same line as the code
 - [ ] Muted: a new answer adds no effects
 
 ### Conversation
