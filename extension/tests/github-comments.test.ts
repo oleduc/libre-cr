@@ -72,7 +72,7 @@ describe("extractComments", () => {
       resolved_by: "maintainer",
       created_at: "2026-09-01T10:00:00Z",
     });
-    expect(a[0].start_line).toBeUndefined();
+    expect(a[0]!.start_line).toBeUndefined();
     // The reply inherits the thread's anchor and resolved state.
     expect(a[1]).toMatchObject({ file: "src/auth.ts", line: 188, resolved: true });
   });
@@ -120,7 +120,7 @@ describe("extractComments", () => {
     const raw = JSON.parse(payload());
     raw.payload.pullRequestsChangesRoute.markers.threads.A.commentsData.comments[0].body = long;
     const out = extractComments(JSON.stringify(raw))!;
-    const c = out.comments[0];
+    const c = out.comments[0]!;
     expect(c.body.length).toBeLessThan(long.length);
     expect(c.body).toContain("truncated");
   });

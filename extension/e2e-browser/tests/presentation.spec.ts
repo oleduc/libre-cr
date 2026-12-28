@@ -134,7 +134,7 @@ test.describe("presentation tools", () => {
         // A flash has to show on a highlighted row, whose own background wins
         // over any animated one.
         const shadow = () =>
-          taggedRow.first().evaluate((r) => getComputedStyle(r.cells[2]!).boxShadow);
+          taggedRow.first().evaluate((r) => getComputedStyle((r as HTMLTableRowElement).cells[2]!).boxShadow);
         const still = await shadow();
         await taggedRow.first().evaluate((r) => r.setAttribute("data-libre-cr-flash", ""));
         expect(await shadow()).not.toBe(still);

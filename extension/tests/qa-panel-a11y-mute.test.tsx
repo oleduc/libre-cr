@@ -151,7 +151,7 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
     fireEvent.click(screen.getByText(/Ask ▶/));
 
     await waitFor(() => expect(fakeSessions.length).toBe(1));
-    const sess = fakeSessions[0];
+    const sess = fakeSessions[0]!;
     // The AskInit carries the daemon-side flag too.
     expect((sess.init as { mute_presentations?: boolean }).mute_presentations).toBe(true);
 

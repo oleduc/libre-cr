@@ -8,7 +8,7 @@ import { diffFile } from "./helpers/diff";
 
 const FIXTURE = diffFile("src/a.ts", { 1: "a", 2: "b" });
 
-const answered = (): Turn => ({
+const answered = (): Extract<Turn, { kind: "qa" }> => ({
   kind: "qa",
   id: "t1",
   question: "why?",
@@ -67,7 +67,7 @@ describe("restoring an answer's effects", () => {
     ]);
     const rows = document.querySelectorAll('[data-libre-cr-tag="highlight"]');
     expect(rows.length).toBe(1);
-    expect(rows[0].querySelector("td")?.getAttribute("data-line-number")).toBe("2");
+    expect(rows[0]!.querySelector("td")?.getAttribute("data-line-number")).toBe("2");
   });
 
   it("names the one answer whose effects are on the diff", async () => {
@@ -106,7 +106,7 @@ describe("restoring an answer's effects", () => {
       },
       { turn_id: "t_2", kind: "question", status: "ok", question: "q", answer: "a" },
     ]);
-    expect(turns[0].kind === "qa" && turns[0].presentation?.length).toBe(1);
-    expect(turns[1].kind === "qa" && turns[1].presentation).toBeUndefined();
+    expect(turns[0]!.kind === "qa" && turns[0]!.presentation?.length).toBe(1);
+    expect(turns[1]!.kind === "qa" && turns[1]!.presentation).toBeUndefined();
   });
 });

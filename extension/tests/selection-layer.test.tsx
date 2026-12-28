@@ -111,7 +111,7 @@ describe("SelectionLayer — click scoping (I14)", () => {
       clientX: 10,
     });
     expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(onSelect.mock.calls[0][0]).toMatchObject({
+    expect(onSelect.mock.calls[0]![0]).toMatchObject({
       kind: "symbol",
       file: "src/a.ts",
       line: 3,

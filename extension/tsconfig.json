@@ -11,7 +11,10 @@
     "entrypoints",
     "components",
     "utils",
-    "wxt.config.ts",
+    "tests",
+    "e2e",
+    "e2e-browser",
+    "*.ts",
     ".wxt/wxt.d.ts"
   ]
 }

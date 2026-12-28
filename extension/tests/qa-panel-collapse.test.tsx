@@ -77,7 +77,7 @@ async function ask(question: string, answer: string): Promise<void> {
   fireEvent.change(textarea, { target: { value: question } });
   fireEvent.click(screen.getByText(/Ask ▶/));
   await waitFor(() => expect(fakeSessions.length).toBe(before + 1));
-  const sess = fakeSessions[before];
+  const sess = fakeSessions[before]!;
   await act(async () => {
     sess.emit({ type: "text_delta", text: answer });
     sess.finish();
@@ -114,14 +114,14 @@ describe("QaPanel — auto-collapse of older turns (E2)", () => {
     expect(screen.getAllByTestId("qa-turn").length).toBe(3);
     const collapsed = screen.getAllByTestId("expand-qa");
     expect(collapsed.length).toBe(2);
-    expect(collapsed[0].textContent).toContain("first answer");
-    expect(collapsed[1].textContent).toContain("second answer");
+    expect(collapsed[0]!.textContent).toContain("first answer");
+    expect(collapsed[1]!.textContent).toContain("second answer");
     expect(screen.getByText("third answer")).toBeTruthy();
     // Older answers only appear inside collapsed summaries.
     expect(screen.queryByText("first answer")).toBeNull();
 
     // Clicking an older turn's summary expands it again.
-    fireEvent.click(collapsed[0]);
+    fireEvent.click(collapsed[0]!);
     await waitFor(() => {
       expect(screen.getAllByTestId("expand-qa").length).toBe(1);
       expect(screen.getByText("first answer")).toBeTruthy();

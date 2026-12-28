@@ -8,13 +8,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
-import { ConversationTurn, type Turn } from "../components/ConversationTurn";
-
+import { ConversationTurn, type ToolTraceLite, type Turn } from "../components/ConversationTurn";
 
 describe("truncation notice", () => {
   afterEach(() => cleanup());
 
-  const turnWith = (thinking: Turn extends { thinking?: infer T } ? T : never): Turn => ({
+  const turnWith = (thinking: ToolTraceLite[]): Turn => ({
     kind: "qa",
     id: "t1",
     question: "what does this do?",

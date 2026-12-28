@@ -145,7 +145,7 @@ With `pnpm dev` running and a local `cargo run -p libre-cr-review -- serve`:
 Fast checks while iterating:
 
 ```sh
-pnpm typecheck      # tsc --noEmit (strict mode)
+pnpm typecheck      # tsc --noEmit (strict mode), tests included
 pnpm test           # vitest unit suite (~6 s)
 ```
 
