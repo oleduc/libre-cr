@@ -719,7 +719,7 @@ async fn ws_ask_streams_text_and_tool_frames() {
     )
     .await
     .expect("ws connect");
-    ws.send(Message::Text(json!({"question":"hi"}).to_string()))
+    ws.send(Message::text(json!({"question":"hi"}).to_string()))
         .await
         .unwrap();
 
@@ -777,7 +777,7 @@ async fn ws_ask_persists_turn() {
     )
     .await
     .unwrap();
-    ws.send(Message::Text(
+    ws.send(Message::text(
         json!({"question":"what is the change?"}).to_string(),
     ))
     .await
@@ -844,7 +844,7 @@ async fn ws_ask_409_on_concurrent() {
     let sid = sess["session_id"].as_str().unwrap().to_string();
     let url = d.ws_url(&format!("/v1/sessions/{sid}/ask"));
     let mut ws1 = ws_connect(&url, &d.token, true).await.unwrap();
-    ws1.send(Message::Text(json!({"question":"hold"}).to_string()))
+    ws1.send(Message::text(json!({"question":"hold"}).to_string()))
         .await
         .unwrap();
     // Wait briefly until the daemon registers the busy slot. Polling is
@@ -904,7 +904,7 @@ async fn ws_ask_cancellation_persists_partial() {
     let sid = sess["session_id"].as_str().unwrap().to_string();
     let url = d.ws_url(&format!("/v1/sessions/{sid}/ask"));
     let mut ws = ws_connect(&url, &d.token, true).await.unwrap();
-    ws.send(Message::Text(json!({"question":"keep going"}).to_string()))
+    ws.send(Message::text(json!({"question":"keep going"}).to_string()))
         .await
         .unwrap();
     // Wait for at least one text frame.

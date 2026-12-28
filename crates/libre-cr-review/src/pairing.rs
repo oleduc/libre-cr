@@ -5,7 +5,6 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rand::Rng;
 use tokio::sync::Mutex;
 
 /// Per-source-IP failure tracking: redeem(...) records a failure on any
@@ -176,7 +175,7 @@ impl PairingStore {
 
 fn gen_code() -> String {
     let mut buf = [0u8; 6];
-    rand::thread_rng().fill(&mut buf);
+    rand::fill(&mut buf);
     hex::encode(buf)
 }
 

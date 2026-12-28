@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use base64::Engine;
 use clap::{Parser, Subcommand};
-use rand::RngCore;
 use tracing::info;
 
 use crate::code_daemon::SpawnedClient;
@@ -207,7 +206,7 @@ fn load_or_create_token(path: &std::path::Path) -> Result<String> {
         }
     }
     let mut buf = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut buf);
+    rand::fill(&mut buf);
     let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

@@ -34,7 +34,7 @@ async fn ws_streams_text_and_tool_frames() {
 
     let (mut ws, _resp) = tokio_tungstenite::connect_async(req).await.unwrap();
     // Send init
-    ws.send(Message::Text(
+    ws.send(Message::text(
         json!({"question":"where is bcryptHash used?"}).to_string(),
     ))
     .await
@@ -123,7 +123,7 @@ async fn ws_cancelled_turn_is_persisted_with_partial_answer() {
         HeaderValue::from_str(&format!("Bearer {}", h.token)).unwrap(),
     );
     let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
-    ws.send(Message::Text(json!({"question":"hi"}).to_string()))
+    ws.send(Message::text(json!({"question":"hi"}).to_string()))
         .await
         .unwrap();
 
@@ -199,7 +199,7 @@ async fn ws_second_connect_returns_409() {
         HeaderValue::from_str(&format!("Bearer {}", h.token)).unwrap(),
     );
     let (mut ws1, _) = tokio_tungstenite::connect_async(req).await.unwrap();
-    ws1.send(Message::Text(json!({"question":"hold on"}).to_string()))
+    ws1.send(Message::text(json!({"question":"hold on"}).to_string()))
         .await
         .unwrap();
 

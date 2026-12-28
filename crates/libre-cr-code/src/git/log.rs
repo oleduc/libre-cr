@@ -69,7 +69,7 @@ pub fn git_log(
             sha: commit.id().to_hex().to_string(),
             author: author_sig.name.to_string(),
             email: author_sig.email.to_string(),
-            date: author_sig.time.seconds,
+            date: author_sig.seconds(),
             summary: message.summary().to_string(),
         });
     }
@@ -85,9 +85,8 @@ fn commit_touches_file(
     let tree = commit
         .tree()
         .map_err(|e| ToolError::internal(format!("tree: {e}")))?;
-    let mut buf: Vec<u8> = Vec::new();
     let here = tree
-        .lookup_entry_by_path(file, &mut buf)
+        .lookup_entry_by_path(file)
         .map_err(|e| ToolError::internal(format!("lookup: {e}")))?
         .map(|e| e.object_id());
 
@@ -104,9 +103,8 @@ fn commit_touches_file(
         let ptree = parent
             .tree()
             .map_err(|e| ToolError::internal(format!("ptree: {e}")))?;
-        let mut pbuf: Vec<u8> = Vec::new();
         let there = ptree
-            .lookup_entry_by_path(file, &mut pbuf)
+            .lookup_entry_by_path(file)
             .map_err(|e| ToolError::internal(format!("plookup: {e}")))?
             .map(|e| e.object_id());
         if here != there {

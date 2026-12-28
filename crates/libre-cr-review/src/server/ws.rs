@@ -100,7 +100,7 @@ impl FrameSink for WebSocketFrameSink {
         self.sink
             .lock()
             .await
-            .send(WsMessage::Text(s))
+            .send(WsMessage::Text(s.into()))
             .await
             .map_err(|e| Error::Internal(format!("ws send: {e}")))?;
         Ok(())
@@ -123,7 +123,7 @@ impl FrameOut for WsPresentationOut {
         self.sink
             .lock()
             .await
-            .send(WsMessage::Text(s))
+            .send(WsMessage::Text(s.into()))
             .await
             .map_err(|e| Error::Internal(format!("ws send: {e}")))?;
         Ok(())
@@ -141,7 +141,7 @@ async fn handle_ws(state: AppState, session_id: String, ws: WebSocket) -> Result
 
     // Read first frame
     let first = match reader.next().await {
-        Some(Ok(WsMessage::Text(s))) => s,
+        Some(Ok(WsMessage::Text(s))) => s.to_string(),
         Some(Ok(WsMessage::Binary(b))) => String::from_utf8_lossy(&b).to_string(),
         _ => return Err(Error::Validation("ws closed before init".into())),
     };
@@ -214,7 +214,7 @@ async fn handle_ws(state: AppState, session_id: String, ws: WebSocket) -> Result
                 break;
             };
             let s = match msg {
-                WsMessage::Text(s) => s,
+                WsMessage::Text(s) => s.to_string(),
                 WsMessage::Binary(b) => String::from_utf8_lossy(&b).to_string(),
                 WsMessage::Close(_) => break,
                 _ => continue,

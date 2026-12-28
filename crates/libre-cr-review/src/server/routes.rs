@@ -68,14 +68,14 @@ pub fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/v1/sessions", post(create_session).get(list_sessions))
-        .route("/v1/sessions/:id", get(get_session).delete(delete_session))
-        .route("/v1/sessions/:id/ask", get(ws_ask_handler))
-        .route("/v1/sessions/:id/notes", post(create_note))
+        .route("/v1/sessions/{id}", get(get_session).delete(delete_session))
+        .route("/v1/sessions/{id}/ask", get(ws_ask_handler))
+        .route("/v1/sessions/{id}/notes", post(create_note))
         .route(
-            "/v1/sessions/:id/notes/:note_id",
+            "/v1/sessions/{id}/notes/{note_id}",
             patch(update_note).delete(delete_note),
         )
-        .route("/v1/sessions/:id/export", post(export_session))
+        .route("/v1/sessions/{id}/export", post(export_session))
         .route("/v1/search", get(search_global))
         .route("/v1/config", get(get_config).post(post_config))
         .route("/v1/config/validate", post(validate_config))

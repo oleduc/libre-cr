@@ -7,8 +7,8 @@ Libre CR has two halves you install: the **binaries** (a wrapper CLI plus two da
 | Requirement | Why | Check |
 |---|---|---|
 | `git` ≥ 2.0 on PATH | The code daemon shells out to git for `fetch` and `worktree add` | `git --version` |
-| Rust toolchain (1.82+) | Build the binaries from source | `cargo --version` |
-| Node + pnpm | Build the browser extension | `pnpm --version` |
+| Rust toolchain (1.95+) | Build the binaries from source | `cargo --version` |
+| Node 22 or 24 + pnpm | Build the browser extension | `pnpm --version` |
 | Chrome ≥ 120 **or** Firefox ≥ 121 | Manifest V3 extension | — |
 | An LLM API key (Anthropic, OpenAI, or any OpenAI-compatible endpoint incl. Ollama) | The review daemon makes the LLM calls | — |
 
