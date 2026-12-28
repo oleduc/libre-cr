@@ -56,11 +56,14 @@ export interface PageFacts {
   head_sha?: string;
 }
 
+/** The data GitHub's React pages embed, by route name. Undocumented. */
+export type PagePayload = Record<string, Record<string, unknown> | undefined>;
+
 export interface GitHubLayout {
   name: string;
   diff?: DiffMarkup;
   threads?: ThreadMarkup;
-  facts?(doc: ParentNode): PageFacts;
+  facts?(doc: ParentNode, payload: PagePayload): PageFacts;
 }
 
 const BIDI_MARKS = /[\u200e\u200f]/g;

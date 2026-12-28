@@ -4,9 +4,10 @@
 // in the `warnings` array on the result for the UI to render.
 
 import type { ScrapedPRData } from "../daemon/client";
-import { extractComments } from "./comments";
-import { isPullRequestPage } from "./detect";
+import { type ScrapedComments, extractComments } from "./comments";
+import { type PRLocation, isPullRequestPage } from "./detect";
 import { FILE_CONTAINER_SEL, filePathOf } from "./diff";
+import type { PagePayload } from "./ui/types";
 import { pageFacts } from "./ui";
 
 /** GitHub's React pages ship their data as JSON. */
@@ -15,6 +16,9 @@ const EMBEDDED_DATA = 'script[type="application/json"][data-target="react-app.em
 export interface ScrapeOutput {
   data: ScrapedPRData;
   warnings: string[];
+  /** The page has GitHub's data but not the part with review comments, so
+   *  they are worth fetching (`fetchComments`). */
+  commentsElsewhere: boolean;
 }
 
 /**
@@ -56,6 +60,15 @@ function str(v: unknown): string | undefined {
   return typeof v === "string" && v.trim().length ? v.trim() : undefined;
 }
 
+/** The page's data by route, or `{}` when there is none we can read. */
+function parsePayload(json: string | null): PagePayload {
+  try {
+    return (JSON.parse(json ?? "{}") as { payload?: PagePayload }).payload ?? {};
+  } catch {
+    return {};
+  }
+}
+
 export function metaFromPayload(payloadJson: string | null | undefined): PayloadMeta | null {
   if (!payloadJson) return null;
   let root: unknown;
@@ -87,8 +100,9 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
   const warnings: string[] = [];
   const loc = isPullRequestPage();
 
-  const shown = pageFacts(doc);
   const embedded = doc.querySelector(EMBEDDED_DATA)?.textContent ?? null;
+  const payload = parsePayload(embedded);
+  const shown = pageFacts(doc, payload);
   const meta = metaFromPayload(embedded);
   const head_sha =
     meta?.head_sha ??
@@ -98,6 +112,9 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
   // Comment threads are virtualized in the React diff UI, so the DOM shows
   // only what is on screen; the embedded payload has all of them.
   const comments = extractComments(embedded);
+  // GitHub embeds the data once, for the page first loaded. Moving from the
+  // Overview to the diff without a reload leaves the Overview's data in place.
+  const commentsElsewhere = !!loc && !!embedded && !payload.pullRequestsChangesRoute;
 
   const files: string[] = [];
   for (const el of Array.from(doc.querySelectorAll(FILE_CONTAINER_SEL))) {
@@ -126,11 +143,10 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
   if (loc && (data.base_branch === null || data.head_branch === null)) {
     warnings.push("missing base/head — selectors may need refresh");
   }
-  // Only the diff view's payload carries review threads. On the Conversation
-  // tab there is nothing to read and nothing wrong, so saying the shape may
-  // have changed there is a false alarm — and the reviewer cannot tell it from
-  // a real one.
-  if (loc && isDiffView() && !comments) {
+  // Only the diff view's payload carries review threads. Without it there is
+  // nothing wrong with this page, so saying the shape may have changed is a
+  // false alarm — and the reviewer cannot tell it from a real one.
+  if (loc && isDiffView() && !comments && !commentsElsewhere) {
     // The classic page (which GitHub still serves signed out) has no payload.
     warnings.push(
       embedded
@@ -139,7 +155,26 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
     );
   }
 
-  return { data, warnings };
+  return { data, warnings, commentsElsewhere };
+}
+
+/**
+ * Review comments from the PR's diff page, for when this page's data doesn't
+ * have them. The whole page is about 2 MB on a large PR, so call this only
+ * once the reviewer is using the panel. `null` means they couldn't be read.
+ */
+export async function fetchComments(pr: PRLocation): Promise<ScrapedComments | null> {
+  try {
+    const res = await fetch(
+      `${location.origin}/${pr.owner}/${pr.repo}/pull/${pr.number}/changes`,
+      { headers: { accept: "text/html" } },
+    );
+    if (!res.ok) return null;
+    const page = new DOMParser().parseFromString(await res.text(), "text/html");
+    return extractComments(page.querySelector(EMBEDDED_DATA)?.textContent);
+  } catch {
+    return null;
+  }
 }
 
 export function prUrl(data: ScrapedPRData): string | null {

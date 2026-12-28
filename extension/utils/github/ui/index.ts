@@ -3,9 +3,10 @@
 
 import { changes } from "./changes";
 import { classic } from "./classic";
-import type { DiffMarkup, GitHubLayout, PageFacts, ThreadMarkup } from "./types";
+import { overview } from "./overview";
+import type { DiffMarkup, GitHubLayout, PageFacts, PagePayload, ThreadMarkup } from "./types";
 
-export const LAYOUTS: GitHubLayout[] = [changes, classic];
+export const LAYOUTS: GitHubLayout[] = [changes, overview, classic];
 
 const present = <T>(v: T | undefined): v is T => v !== undefined;
 export const DIFFS: DiffMarkup[] = LAYOUTS.map((l) => l.diff).filter(present);
@@ -31,10 +32,10 @@ export function threadMarkupOf(thread: Element): ThreadMarkup | undefined {
 }
 
 /** PR facts from whichever layouts the page has. */
-export function pageFacts(doc: ParentNode): PageFacts {
+export function pageFacts(doc: ParentNode, payload: PagePayload = {}): PageFacts {
   const out: PageFacts = {};
   for (const layout of LAYOUTS) {
-    for (const [key, value] of Object.entries(layout.facts?.(doc) ?? {})) {
+    for (const [key, value] of Object.entries(layout.facts?.(doc, payload) ?? {})) {
       if (value) out[key as keyof PageFacts] ??= value;
     }
   }

@@ -1,11 +1,11 @@
 // Top-level React component mounted into the Shadow DOM.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DaemonClient, DaemonError } from "../utils/daemon/client";
 import { daemonFetch } from "../utils/daemon/proxy";
 import { getDaemonAuth } from "../utils/daemon/storage";
-import { scrapePr } from "../utils/github/scrape";
+import { type ScrapeOutput, fetchComments, scrapePr } from "../utils/github/scrape";
 import type { Selection } from "../utils/selection";
 import { PANEL_STYLES } from "./styles";
 import { QaPanel } from "./QaPanel";
@@ -93,6 +93,8 @@ export function ContentApp({ prUrl, styleEl }: ContentAppProps) {
   const [history, setHistory] = useState<Turn[] | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [prSlug, setPrSlug] = useState(prUrl);
+  /** Set while this page's scrape still lacks the review comments. */
+  const needsComments = useRef<ScrapeOutput["data"] | null>(null);
 
   // Inject styles once.
   useEffect(() => {
@@ -119,6 +121,7 @@ export function ContentApp({ prUrl, styleEl }: ContentAppProps) {
       );
       setClient(c);
       const scrape = scrapePr();
+      needsComments.current = scrape.commentsElsewhere ? scrape.data : null;
       if (scrape.data.owner && scrape.data.repo && scrape.data.number) {
         setPrSlug(`${scrape.data.owner}/${scrape.data.repo}#${scrape.data.number}`);
       }
@@ -192,6 +195,24 @@ export function ContentApp({ prUrl, styleEl }: ContentAppProps) {
       setRescanning(false);
     }
   }, [runSetup]);
+
+  // The page may not have the review comments (GitHub's Overview page doesn't).
+  // Fetch them once the panel is in use, and add them to the session.
+  useEffect(() => {
+    const data = needsComments.current;
+    if (!open || !client || state.status !== "ready" || !data) return;
+    const { owner, repo, number } = data;
+    if (!owner || !repo || !number) return;
+    needsComments.current = null;
+    void (async () => {
+      const comments = await fetchComments({ owner, repo, number });
+      const saved =
+        comments &&
+        (await client.createOrUpdateSession(prUrl, { ...data, comments }).catch(() => null));
+      if (saved) return;
+      setState((s) => ({ ...s, warnings: [...s.warnings, "could not read review comments"] }));
+    })();
+  }, [open, client, state, prUrl]);
 
   // Auto-open once things settle: history → open on it; a problem → open so
   // it is visible; a clean, empty session → stay closed behind the button.
