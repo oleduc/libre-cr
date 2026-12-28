@@ -653,6 +653,8 @@ fn one_word_script() -> Vec<libre_cr_review::config::ScriptedEvent> {
     ]
 }
 
+// The large variant is tungstenite's own error, and callers match on it.
+#[allow(clippy::result_large_err)]
 async fn ws_connect(
     url: &str,
     token: &str,
