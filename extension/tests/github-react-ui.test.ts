@@ -47,6 +47,34 @@ describe("GitHub React 'changes' UI", () => {
     expect(warnings.filter((w) => /selectors may need refresh/.test(w))).toEqual([]);
   });
 
+  // GitHub's Nov 2026 markup: branch-ref classes rehashed
+  // (`PullRequestBranchName-module__branchName__SCtl2` →
+  // `branchName__a15saO prc-BranchName-BranchName-CMTaU`), which nulled
+  // base/head and left `get_pr_diff` with nothing to diff. The payload
+  // carries the refs regardless of how the classes are spelled.
+  it("reads base/head/author from the embedded payload, not the class names", () => {
+    document.body.innerHTML = `
+<script type="application/json" data-target="react-app.embeddedData">{"payload":{"pullRequestsChangesRoute":{"pullRequest":{"author":{"login":"marcaube"},"baseBranch":"POKA-30119/token-endpoint-rate-limit","headBranch":"POKA-33407/user-delegated-rate-limit","headSha":"21d5eb9c0ffee0ddba11facade0123456789abcd","number":565,"title":"Per-user rate limit"},"repository":{"defaultBranch":"main"}}}}</script>
+<div><a class="branchName__a15saO prc-BranchName-BranchName-CMTaU">POKA-30119/token-endpoint-rate-limit</a></div>`;
+    const { data, warnings } = scrapePr();
+    expect(data.base_branch).toBe("POKA-30119/token-endpoint-rate-limit");
+    expect(data.head_branch).toBe("POKA-33407/user-delegated-rate-limit");
+    expect(data.head_sha).toBe("21d5eb9c0ffee0ddba11facade0123456789abcd");
+    expect(data.author).toBe("marcaube");
+    expect(data.title).toBe("Per-user rate limit");
+    expect(warnings.filter((w) => /selectors may need refresh/.test(w))).toEqual([]);
+  });
+
+  // The conversation tab serves the same facts under a different route key,
+  // next to a `stack` object that also has a `baseBranch` — the wrong one.
+  it("picks the pull request over a sibling that only has a base ref", () => {
+    document.body.innerHTML = `
+<script type="application/json" data-target="react-app.embeddedData">{"payload":{"pullRequestsLayoutRoute":{"stack":{"baseBranch":"main","number":565},"pullRequest":{"baseBranch":"release/2026","headBranch":"fix/thing"}}}}</script>`;
+    const { data } = scrapePr();
+    expect(data.base_branch).toBe("release/2026");
+    expect(data.head_branch).toBe("fix/thing");
+  });
+
   it("enumerates lines with sides and hit-tests / finds rows", () => {
     const lines = enumerateDiffLines();
     expect(lines.map((l) => [l.line, l.side])).toEqual([

@@ -9,8 +9,12 @@
 
 export const SELECTORS = {
   prHeaderTitle: ".gh-header-title .js-issue-title, h1.gh-header-title bdi, h1 .markdown-title",
-  /** React UI: base then head, in document order (no per-role class). */
-  branchRefs: 'a[class*="PullRequestBranchName-module__branchName"]',
+  /** React UI fallback: base then head, in document order (no per-role
+   *  class). The class is build-hashed and has already churned once
+   *  (`PullRequestBranchName-module__branchName` → `branchName__a15saO
+   *  prc-BranchName-BranchName-CMTaU`), so match the stable word only — and
+   *  prefer the embedded payload, which `scrape.ts` reads first. */
+  branchRefs: 'a[class*="branchName"], a[class*="BranchName"]',
   prHeaderMeta: ".gh-header-meta",
   prDescription: ".pull-discussion-timeline .markdown-body, .pull-discussion-timeline .comment-body",
   prAuthor: ".gh-header-meta .author, .gh-header-meta a.author",
@@ -30,4 +34,4 @@ export const SELECTORS = {
     "meta[name='octolytics-dimension-pull_request_head_sha'], meta[name='octolytics-pull_request_head_sha']",
 };
 
-export const SELECTOR_VERSION = 2;
+export const SELECTOR_VERSION = 3;

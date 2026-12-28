@@ -17,7 +17,8 @@ The extension owns no LLM logic, no code intelligence, no conversation persisten
 
 These elements ported as-is or with minor edits:
 
-- **GitHub adapter and selectors** (`src/platform/github/adapter.ts`, `selectors.ts`). The selector versioning and shadow-DOM-piercing approach are correct and worth preserving. Selector list will need refresh by the time we build — GitHub markup changes. (It did: `utils/github/selectors.ts` now covers both the classic server-rendered PR page and the React "changes" UI that `/pull/<n>/files` redirects to — title, base/head refs, per-file `table[aria-label="Diff for: …"]`, `td[data-line-number][data-diff-side]`, and the head SHA from the embedded page JSON. `SELECTOR_VERSION = 2`.)
+- **GitHub adapter and selectors** (`src/platform/github/adapter.ts`, `selectors.ts`). The selector versioning and shadow-DOM-piercing approach are correct and worth preserving. Selector list will need refresh by the time we build — GitHub markup changes. (It did: `utils/github/selectors.ts` now covers both the classic server-rendered PR page and the React "changes" UI that `/pull/<n>/files` redirects to — title, base/head refs, per-file `table[aria-label="Diff for: …"]`, `td[data-line-number][data-diff-side]`, and the head SHA from the embedded page JSON. `SELECTOR_VERSION = 3`.)
+- **Facts come from the embedded payload; selectors are the fallback.** GitHub names branch refs with build-hashed CSS-module classes, and they rehashed in Nov 2026 (`PullRequestBranchName-module__branchName__SCtl2` → `branchName__a15saO prc-BranchName-BranchName-CMTaU`), nulling `base_branch`/`head_branch` and leaving `get_pr_diff` with nothing to diff. `scrape.ts` now reads title, author, both refs and the head SHA out of `script[data-target="react-app.embeddedData"]`, finding the pull-request object by shape — the only one with both `baseBranch` and `headBranch`, since the route key differs per view (`pullRequestsChangesRoute` on the diff, `pullRequestsLayoutRoute` on the conversation tab) and a sibling `stack` object carries a `baseBranch` of its own. The DOM selectors remain as a fallback, matched on the stable word (`a[class*="branchName"]`) rather than the hash. Description and `files_changed` are still DOM reads: neither is in the payload.
 - **Shadow DOM shell** (`createShadowRootUi`). Style isolation is required.
 - **Theme detection** (`src/ui/theme.ts`). GitHub dark/light + system-pref fallback.
 - **Floating widget mechanics** — drag, resize, tile, position memory. The Q&A panel is a floating widget. Tiling stays as a power-user feature; the tile grid is genuinely useful when the user wants two PRs open and pinned side-by-side.
@@ -253,6 +254,17 @@ joining `markers.threads` with each `diffSummaries[].markersMap` for the
 anchor, because the DOM holds neither the virtualized threads nor the resolved
 ones. Selection uses the DOM instead: it needs the element the reviewer is
 hovering, which is by definition mounted.
+
+**Re-scan page.** The panel offers a control — in the footer, and beside the
+selector warnings when there are any — that re-runs the scrape, upserts the
+session with what it found, and re-checks the checkout. The setup is not a
+one-shot: the panel mounts at `document_idle`, which is not necessarily after
+GitHub has finished rendering its header, and a view whose markup the selectors
+do not cover leaves the same hole. Until this existed, the only retry was
+reloading the tab, which costs the conversation in the panel.
+
+It re-runs the same path as mount, so it is also the way to pick up a PR whose
+head moved, or a checkout that failed to prepare, without a reload.
 
 **The selection layer's listeners attach once.** They live on `document`, and
 the effect that installs them depends on whether the layer is enabled — never
