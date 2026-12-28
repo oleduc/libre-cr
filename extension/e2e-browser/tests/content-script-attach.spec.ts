@@ -28,8 +28,8 @@ test.describe("content script attach", () => {
 
       // Sanity: the fixture's diff content is present (validates the
       // server-side route interception).
-      await expect(page.locator('[data-tagsearch-path="src/auth.ts"]')).toHaveCount(1);
-      await expect(page.locator('[data-tagsearch-path="src/users.ts"]')).toHaveCount(1);
+      await expect(page.getByRole("grid", { name: "src/auth.ts" })).toHaveCount(1);
+      await expect(page.getByRole("grid", { name: "src/users.ts" })).toHaveCount(1);
     } finally {
       await browser.context.close();
     }

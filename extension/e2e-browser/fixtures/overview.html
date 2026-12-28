@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Mirrors github.com: connect-src excludes 127.0.0.1, so the content script must relay via the background worker. -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
+    <meta charset="utf-8" />
+    <title>foo/bar · Pull Request #3 — Libre CR fixture</title>
+    <link rel="stylesheet" href="/__fixture__/page.css" />
+  </head>
+  <body>
+    <!-- GitHub's Overview page with the comments side panel open, trimmed from a live
+         one (2026-12-28). Its selectors are in extension/utils/github/ui/overview.ts. -->
+    <script type="application/json" data-target="react-app.embeddedData">
+{
+  "payload": {
+    "pullRequestsOverviewIndexRoute": {
+      "description": "<p>Migrate from md5 to bcrypt.</p>",
+      "descriptionText": "Migrate from md5 to bcrypt."
+    },
+    "pullRequestsLayoutRoute": {
+      "pullRequest": {
+        "number": 3,
+        "title": "feat: bcrypt migration",
+        "author": {
+          "login": "octocat"
+        },
+        "baseBranch": "main",
+        "headBranch": "feature/bcrypt",
+        "headSha": "deadbeefcafe1111deadbeefcafe1111deadbeef"
+      }
+    }
+  }
+}
+    </script>
+    <main>
+      <article id="pullrequestreview-1">
+        <h2>reviewer left a comment</h2>
+        <article>
+          <div>
+            <h2>
+              <a href="#r">&lrm;src/auth.ts&lrm;</a>
+              <span>Lines 10 - 11</span>
+            </h2>
+          </div>
+          <table class="diff-table">
+            <thead><tr><th>Diff line number</th><th>Diff line change</th></tr></thead>
+            <tbody>
+              <tr><td><code>10</code></td><td><code><span class="diffTextMarker"> </span><div class="diffTextInner">function login(user) {</div></code></td></tr>
+              <tr><td><code>11</code></td><td><code><span class="diffTextMarker">-</span><div class="diffTextInner">  return md5(user.password);</div></code></td></tr>
+            </tbody>
+          </table>
+          <div data-testid="review-thread">
+              <div id="discussion_r5001">
+                <a data-testid="avatar-link" href="/reviewer">reviewer</a>
+                <div class="markdown-body">Why drop this?</div>
+              </div>
+          </div>
+        </article>
+      </article>
+    </main>
+    <aside id="docked-side-panel-content">
+        <article>
+          <div>
+            <h2>
+              <a href="#r">&lrm;src/users.ts&lrm;</a>
+              <span>Line 2</span>
+            </h2>
+          </div>
+          <table class="diff-table">
+            <thead><tr><th>Diff line number</th><th>Diff line change</th></tr></thead>
+            <tbody>
+              <tr><td><code>2</code></td><td><code><span class="diffTextMarker">+</span><div class="diffTextInner">export function findUser(id: string) {}</div></code></td></tr>
+            </tbody>
+          </table>
+          <div data-testid="review-thread">
+              <div id="paneldiscussion_r5002">
+                <a data-testid="avatar-link" href="/octocat">octocat</a>
+                <div class="markdown-body">Rename this?</div>
+              </div>
+          </div>
+        </article>
+    </aside>
+  </body>
+</html>

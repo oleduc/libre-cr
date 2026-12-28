@@ -11,5 +11,10 @@ body { font: 13px/1.4 system-ui, -apple-system, sans-serif; margin: 24px; color:
 .diff-table td { padding: 1px 8px; vertical-align: top; }
 .diff-table td.blob-num { color: #57606a; background: #f6f8fa; text-align: right; width: 40px; user-select: none; }
 .diff-table td.blob-code { white-space: pre; }
+/* GitHub's React pages: the marker is taken out of the flow, the code is a
+   block inside an inline <code>. Both matter to where a caption lands. */
+td.diffTextCell { position: relative; padding-left: 24px; }
+.diffTextMarker { display: block; position: absolute; left: 8px; }
+.diffTextInner { display: block; white-space: pre-wrap; }
 /* Pad the page so scroll_to has somewhere to scroll to. */
 body::after { content: ""; display: block; height: 2000px; }

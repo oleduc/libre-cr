@@ -9,7 +9,7 @@ import { SelectionLayer } from "../components/SelectionLayer";
 import { codeOf, textOfLines } from "../utils/github/diff";
 import { scrapePr } from "../utils/github/scrape";
 
-const PAGE = readFileSync("e2e-browser/fixtures/pr-page.html", "utf8");
+const PAGE = readFileSync("e2e-browser/fixtures/classic.html", "utf8");
 
 describe("GitHub's classic page", () => {
   beforeEach(() => {

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Mirrors github.com: connect-src excludes 127.0.0.1, so the content script must relay via the background worker. -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
+    <meta charset="utf-8" />
+    <title>foo/bar · Pull Request #2 — Libre CR fixture</title>
+    <link rel="stylesheet" href="/__fixture__/page.css" />
+  </head>
+  <body>
+    <!-- GitHub's React diff page, trimmed from a live one (2026-12-28). Its selectors
+         are in extension/utils/github/ui/changes.ts. Same files and lines as
+         classic.html, so one test can run on both. -->
+    <script type="application/json" data-target="react-app.embeddedData">
+{
+  "payload": {
+    "pullRequestsChangesRoute": {
+      "diffSummaries": [
+        {
+          "path": "src/auth.ts",
+          "markersMap": {
+            "R11": {
+              "threads": [
+                {
+                  "id": 1
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "markers": {
+        "threads": {
+          "1": {
+            "isResolved": false,
+            "commentsData": {
+              "comments": [
+                {
+                  "databaseId": 5001,
+                  "body": "Is hashPassword constant time?",
+                  "author": {
+                    "login": "reviewer"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "pullRequestsLayoutRoute": {
+      "pullRequest": {
+        "number": 2,
+        "title": "feat: bcrypt migration",
+        "author": {
+          "login": "octocat"
+        },
+        "baseBranch": "main",
+        "headBranch": "feature/bcrypt",
+        "headSha": "deadbeefcafe1111deadbeefcafe1111deadbeef"
+      }
+    }
+  }
+}
+    </script>
+    <div id="diff-src-auth.ts" role="region">
+      <table class="diff-table" aria-label="Diff for: src/auth.ts" role="grid">
+        <tbody>
+          <tr>
+            <td data-diff-cell="line-number" data-diff-side="left" data-line-number="8">8</td>
+            <td data-diff-cell="line-number" data-diff-side="right" data-line-number="10">10</td>
+            <td class="diffTextCell" data-diff-cell="text" data-diff-side="right" data-line-number="10"><code><div class="diffTextInner" data-diff-text-inner="true"><span class="pl-k">function</span> <span class="pl-en">login</span>(<span class="pl-s1">user</span>) {</div></code></td>
+          </tr>
+          <tr>
+            <td data-diff-cell="line-number" data-diff-side="left" data-line-number="9">9</td>
+            <td data-diff-cell="empty"></td>
+            <td class="diffTextCell" data-diff-cell="text" data-diff-side="left" data-line-number="9"><code><span class="diffTextMarker" data-diff-text-marker="true">-</span><div class="diffTextInner" data-diff-text-inner="true">  <span class="pl-k">return</span> <span class="pl-en">md5</span>(<span class="pl-s1">user</span>.<span class="pl-c1">password</span>);</div></code></td>
+          </tr>
+          <tr>
+            <td data-diff-cell="empty"></td>
+            <td data-diff-cell="line-number" data-diff-side="right" data-line-number="11">11</td>
+            <td class="diffTextCell" data-diff-cell="text" data-diff-side="right" data-line-number="11"><code><span class="diffTextMarker" data-diff-text-marker="true">+</span><div class="diffTextInner" data-diff-text-inner="true">  <span class="pl-k">return</span> <span class="pl-en">hashPassword</span>(<span class="pl-s1">user</span>.<span class="pl-c1">password</span>);</div></code><div data-inline-markers="true">
+              <div data-testid="review-thread"><div id="r5001">
+                <a data-testid="avatar-link" href="/reviewer">reviewer</a>
+                <div class="markdown-body">Is hashPassword constant time?</div>
+              </div></div>
+            </div></td>
+          </tr>
+          <tr>
+            <td data-diff-cell="line-number" data-diff-side="left" data-line-number="10">10</td>
+            <td data-diff-cell="line-number" data-diff-side="right" data-line-number="12">12</td>
+            <td class="diffTextCell" data-diff-cell="text" data-diff-side="right" data-line-number="12"><code><div class="diffTextInner" data-diff-text-inner="true">}</div></code></td>
+          </tr>
+          <tr>
+            <td data-diff-cell="line-number" data-diff-side="left" data-line-number="11">11</td>
+            <td data-diff-cell="empty"></td>
+            <td class="diffTextCell" data-diff-cell="text" data-diff-side="left" data-line-number="11"><code><span class="diffTextMarker" data-diff-text-marker="true">-</span><div class="diffTextInner" data-diff-text-inner="true"><span class="pl-k">const</span> <span class="pl-s1">legacy</span> <span class="pl-c1">=</span> <span class="pl-s1">md5</span></div></code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div id="diff-src-users.ts" role="region">
+      <table class="diff-table" aria-label="Diff for: src/users.ts" role="grid">
+        <tbody>
+          <tr>
+            <td data-diff-cell="line-number" data-diff-side="left" data-line-number="1">1</td>
+            <td data-diff-cell="line-number" data-diff-side="right" data-line-number="1">1</td>
+            <td class="diffTextCell" data-diff-cell="text" data-diff-side="right" data-line-number="1"><code><div class="diffTextInner" data-diff-text-inner="true"><span class="pl-k">export</span> <span class="pl-k">interface</span> <span class="pl-s1">User</span> { <span class="pl-c1">id</span>: <span class="pl-c1">string</span> }</div></code></td>
+          </tr>
+          <tr>
+            <td data-diff-cell="empty"></td>
+            <td data-diff-cell="line-number" data-diff-side="right" data-line-number="2">2</td>
+            <td class="diffTextCell" data-diff-cell="text" data-diff-side="right" data-line-number="2"><code><span class="diffTextMarker" data-diff-text-marker="true">+</span><div class="diffTextInner" data-diff-text-inner="true"><span class="pl-k">export</span> <span class="pl-k">const</span> <span class="pl-s1">findUser</span> <span class="pl-c1">=</span> <span class="pl-s1">lookup</span></div></code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </body>
+</html>
