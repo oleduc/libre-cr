@@ -18,7 +18,7 @@ use std::sync::Arc;
 #[cfg(unix)]
 use common::mcp_client::McpSocketClient;
 use common::mcp_client::{code_bin_or_skip, McpClient};
-use serde_json::{json, Value};
+use serde_json::json;
 use tempfile::TempDir;
 
 /// Spawn a daemon under a fresh sandboxed `$HOME`. Returns `None` (skip) if
@@ -781,7 +781,7 @@ async fn unix_socket_transport() {
         init["result"]["serverInfo"]["name"].as_str(),
         Some("libre-cr-code"),
     );
-    let list: Value = client.rpc("tools/list", json!({})).await.unwrap();
+    let list = client.rpc("tools/list", json!({})).await.unwrap();
     let tools = list["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 19);
 

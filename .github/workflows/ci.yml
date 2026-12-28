@@ -39,6 +39,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
+        # Run even after a lint failure, so one run reports both.
+        if: ${{ !cancelled() }}
         # One run should show every failure, not just the first test binary's.
         run: cargo test --workspace --all-features --no-fail-fast
 

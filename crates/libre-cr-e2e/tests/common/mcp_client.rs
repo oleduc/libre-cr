@@ -8,8 +8,7 @@
 #![allow(dead_code)]
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Once;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
@@ -20,9 +19,6 @@ use tokio::net::UnixStream;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 use tokio::time::timeout;
-
-static BUILD: Once = Once::new();
-static BUILT_OK: AtomicBool = AtomicBool::new(false);
 
 /// In CI (`LIBRE_CR_E2E_REQUIRED=1`) a missing binary is a hard failure,
 /// never a silent skip — otherwise a broken Rust build shows green E2E.
@@ -35,43 +31,7 @@ pub fn e2e_required() -> bool {
 /// [`code_bin_or_skip`] should `return` and let themselves pass as a no-op,
 /// matching the pattern in `crates/libre-cr-review/tests/spawned_daemon.rs`.
 pub fn code_bin() -> Option<PathBuf> {
-    BUILD.call_once(|| {
-        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let output = std::process::Command::new(&cargo)
-            .args(["build", "-p", "libre-cr-code", "--bin", "libre-cr-code"])
-            .output();
-        match output {
-            Ok(o) if o.status.success() => BUILT_OK.store(true, Ordering::SeqCst),
-            Ok(o) => {
-                eprintln!(
-                    "[mcp_client] cargo build failed:\n--- stdout ---\n{}\n--- stderr ---\n{}",
-                    String::from_utf8_lossy(&o.stdout),
-                    String::from_utf8_lossy(&o.stderr),
-                );
-            }
-            Err(e) => eprintln!("[mcp_client] could not spawn cargo: {e}"),
-        }
-    });
-
-    if !BUILT_OK.load(Ordering::SeqCst) {
-        return None;
-    }
-
-    // current_exe() is .../target/debug/deps/<test>. Two parents up is the
-    // profile directory (debug or release).
-    let mut p = std::env::current_exe().expect("current_exe");
-    p.pop();
-    p.pop();
-    p.push(if cfg!(windows) {
-        "libre-cr-code.exe"
-    } else {
-        "libre-cr-code"
-    });
-    if !p.exists() {
-        eprintln!("[mcp_client] binary not found at {p:?}");
-        return None;
-    }
-    Some(p)
+    super::build::built_bin("libre-cr-code")
 }
 
 /// `None` here means "skip" — the test prints a diagnostic and `return`s.

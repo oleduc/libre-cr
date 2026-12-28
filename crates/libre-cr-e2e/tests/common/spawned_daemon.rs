@@ -4,11 +4,8 @@
 //! wire, the way the browser extension does.
 //!
 //! Pattern mirrors `tests/spawned_daemon.rs`:
-//!   1. Lazily run `cargo build -p libre-cr-{review,code} --bin libre-cr-{review,code}`
-//!      once per test process.
-//!   2. Locate each binary at `<target>/<profile>/<name>` via the test
-//!      executable's own location.
-//!   3. Write a `review.toml` configured for the mock provider and a known
+//!   1. Build each binary once per test process, via [`super::build`].
+//!   2. Write a `review.toml` configured for the mock provider and a known
 //!      token, then start the daemon as a tokio `Child`. Read the endpoint
 //!      file (with timeout) to discover the URL.
 //!
@@ -18,71 +15,18 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Once;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use tempfile::TempDir;
 use tokio::process::{Child, Command};
 
-static BUILD: Once = Once::new();
-static BUILT_OK: AtomicBool = AtomicBool::new(false);
+use super::build::built_bin;
 
 /// In CI (`LIBRE_CR_E2E_REQUIRED=1`) a missing binary is a hard failure,
 /// never a silent skip — otherwise a broken Rust build shows green E2E.
 fn e2e_required() -> bool {
     std::env::var("LIBRE_CR_E2E_REQUIRED").as_deref() == Ok("1")
-}
-
-/// Lazily build both binaries once per test process. Errors are recorded so
-/// follow-up callers can `?` skip rather than panic with "poisoned Once".
-fn ensure_built() -> bool {
-    BUILD.call_once(|| {
-        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let mut ok = true;
-        for bin in ["libre-cr-review", "libre-cr-code"] {
-            let out = std::process::Command::new(&cargo)
-                .args(["build", "-p", bin, "--bin", bin])
-                .output();
-            match out {
-                Ok(o) if o.status.success() => {}
-                Ok(o) => {
-                    eprintln!(
-                        "[spawned_daemon] cargo build {bin} failed:\n\
-                         --- stdout ---\n{}\n--- stderr ---\n{}",
-                        String::from_utf8_lossy(&o.stdout),
-                        String::from_utf8_lossy(&o.stderr),
-                    );
-                    ok = false;
-                }
-                Err(e) => {
-                    eprintln!("[spawned_daemon] spawn cargo {bin}: {e}");
-                    ok = false;
-                }
-            }
-        }
-        BUILT_OK.store(ok, Ordering::SeqCst);
-    });
-    BUILT_OK.load(Ordering::SeqCst)
-}
-
-/// Locate a built binary relative to the test executable.
-fn locate_bin(name: &str) -> Option<PathBuf> {
-    let mut p = std::env::current_exe().ok()?;
-    p.pop();
-    p.pop();
-    p.push(if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.into()
-    });
-    if p.exists() {
-        Some(p)
-    } else {
-        eprintln!("[spawned_daemon] binary not found at {p:?}");
-        None
-    }
 }
 
 /// One spawned daemon under a tempdir-rooted `$HOME`.
@@ -111,7 +55,9 @@ impl SpawnedDaemon {
     where
         F: FnOnce(&mut libre_cr_review::config::Config),
     {
-        if !ensure_built() {
+        let (Some(review_bin), Some(code_bin)) =
+            (built_bin("libre-cr-review"), built_bin("libre-cr-code"))
+        else {
             if e2e_required() {
                 panic!(
                     "[spawned_daemon] LIBRE_CR_E2E_REQUIRED=1 but the daemon \
@@ -119,21 +65,7 @@ impl SpawnedDaemon {
                 );
             }
             return Ok(None);
-        }
-        let review_bin = match locate_bin("libre-cr-review") {
-            Some(p) => p,
-            None => {
-                if e2e_required() {
-                    panic!(
-                        "[spawned_daemon] LIBRE_CR_E2E_REQUIRED=1 but the \
-                         libre-cr-review binary could not be located — \
-                         failing instead of skipping"
-                    );
-                }
-                return Ok(None);
-            }
         };
-        let code_bin = locate_bin("libre-cr-code");
 
         let home_dir = tempfile::tempdir().context("tempdir")?;
         let home = home_dir.path().to_path_buf();
@@ -161,9 +93,7 @@ impl SpawnedDaemon {
         // Use the mock provider so we can run hermetic tests with no network.
         cfg.provider.kind = "mock".into();
         cfg.mock.code_intel = true; // skip real worktree spawn by default
-        if let Some(bin) = &code_bin {
-            cfg.code_daemon.binary = bin.to_string_lossy().into_owned();
-        }
+        cfg.code_daemon.binary = code_bin.to_string_lossy().into_owned();
         mutate(&mut cfg);
         cfg.save(&config_path)?;
 
@@ -218,8 +148,8 @@ impl SpawnedDaemon {
         let endpoint_path = self.endpoint_file();
         let _ = std::fs::remove_file(&endpoint_path);
 
-        let review_bin = locate_bin("libre-cr-review")
-            .ok_or_else(|| anyhow!("review bin missing on restart"))?;
+        let review_bin =
+            built_bin("libre-cr-review").ok_or_else(|| anyhow!("review bin missing on restart"))?;
         let child = Command::new(&review_bin)
             .arg("--config")
             .arg(&self.config_path)
