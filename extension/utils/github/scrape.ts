@@ -1,52 +1,20 @@
 // Scrape PR metadata from the DOM.
 //
-// All queries are defensively wrapped so a missing selector becomes a soft
-// `null`, never an exception. Selector mismatches surface as a `warnings`
-// array on the result for the UI to render.
+// A missing element becomes a soft `null`, never an exception, and surfaces
+// in the `warnings` array on the result for the UI to render.
 
 import type { ScrapedPRData } from "../daemon/client";
 import { extractComments } from "./comments";
 import { isPullRequestPage } from "./detect";
-import { filePathOf } from "./diff";
-import { HEAD_FILE_LINK, SELECTORS } from "./selectors";
+import { FILE_CONTAINER_SEL, filePathOf } from "./diff";
+import { pageFacts } from "./ui";
+
+/** GitHub's React pages ship their data as JSON. */
+const EMBEDDED_DATA = 'script[type="application/json"][data-target="react-app.embeddedData"]';
 
 export interface ScrapeOutput {
   data: ScrapedPRData;
   warnings: string[];
-}
-
-function safeQuery<T extends Element>(
-  doc: ParentNode,
-  selector: string,
-  warnings: string[],
-  label: string,
-): T | null {
-  try {
-    return doc.querySelector<T>(selector);
-  } catch (e) {
-    warnings.push(`${label}: ${(e as Error).message}`);
-    return null;
-  }
-}
-
-function safeQueryAll<T extends Element>(
-  doc: ParentNode,
-  selector: string,
-  warnings: string[],
-  label: string,
-): T[] {
-  try {
-    return Array.from(doc.querySelectorAll<T>(selector));
-  } catch (e) {
-    warnings.push(`${label}: ${(e as Error).message}`);
-    return [];
-  }
-}
-
-function textOrNull(el: Element | null): string | null {
-  if (!el) return null;
-  const t = (el.textContent ?? "").trim();
-  return t.length ? t : null;
 }
 
 /**
@@ -119,40 +87,20 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
   const warnings: string[] = [];
   const loc = isPullRequestPage();
 
-  const titleEl = safeQuery<HTMLElement>(doc, SELECTORS.prHeaderTitle, warnings, "title");
-  const descEl = safeQuery<HTMLElement>(doc, SELECTORS.prDescription, warnings, "description");
-  const authorEl = safeQuery<HTMLElement>(doc, SELECTORS.prAuthor, warnings, "author");
-  let baseEl = safeQuery<HTMLElement>(doc, SELECTORS.baseBranch, warnings, "base_branch");
-  let headEl = safeQuery<HTMLElement>(doc, SELECTORS.headBranch, warnings, "head_branch");
-  if (!baseEl && !headEl) {
-    // React UI: same class on both refs; base precedes head.
-    const refs = safeQueryAll<HTMLElement>(doc, SELECTORS.branchRefs, warnings, "branch_refs");
-    baseEl = refs[0] ?? null;
-    headEl = refs[1] ?? null;
-  }
-  const headShaEl = safeQuery<HTMLMetaElement>(doc, SELECTORS.headShaMeta, warnings, "head_sha");
-  const embedded =
-    safeQuery<HTMLScriptElement>(doc, SELECTORS.embeddedData, warnings, "embedded_data")
-      ?.textContent ?? null;
+  const shown = pageFacts(doc);
+  const embedded = doc.querySelector(EMBEDDED_DATA)?.textContent ?? null;
   const meta = metaFromPayload(embedded);
-  const fileLink = safeQuery(doc, HEAD_FILE_LINK, warnings, "head_sha");
   const head_sha =
     meta?.head_sha ??
-    headShaEl?.getAttribute("content") ??
+    shown.head_sha ??
     embedded?.match(/"head(?:Oid|Sha)":"([0-9a-f]{40})"/)?.[1] ??
-    fileLink?.getAttribute("href")?.match(/\/blob\/([0-9a-f]{40})\//)?.[1] ??
     null;
   // Comment threads are virtualized in the React diff UI, so the DOM shows
   // only what is on screen; the embedded payload has all of them.
   const comments = extractComments(embedded);
 
   const files: string[] = [];
-  for (const el of safeQueryAll<HTMLElement>(
-    doc,
-    SELECTORS.fileRowsInDiff,
-    warnings,
-    "files_changed",
-  )) {
+  for (const el of Array.from(doc.querySelectorAll(FILE_CONTAINER_SEL))) {
     const path = filePathOf(el);
     if (path) files.push(path);
   }
@@ -161,12 +109,12 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
     owner: loc?.owner ?? null,
     repo: loc?.repo ?? null,
     number: loc?.number ?? null,
-    // Payload first, DOM second: the payload survives class-name churn.
-    title: meta?.title ?? textOrNull(titleEl),
-    description: textOrNull(descEl),
-    author: meta?.author ?? textOrNull(authorEl),
-    base_branch: meta?.base_branch ?? textOrNull(baseEl),
-    head_branch: meta?.head_branch ?? textOrNull(headEl),
+    // Payload first, page second: the payload survives class-name churn.
+    title: meta?.title ?? shown.title ?? null,
+    description: shown.description ?? null,
+    author: meta?.author ?? shown.author ?? null,
+    base_branch: meta?.base_branch ?? shown.base_branch ?? null,
+    head_branch: meta?.head_branch ?? shown.head_branch ?? null,
     head_sha,
     files_changed: files,
     ...(comments ? { comments } : {}),
