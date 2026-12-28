@@ -18,7 +18,9 @@ export const SELECTORS = {
   prHeaderMeta: ".gh-header-meta",
   prDescription: ".pull-discussion-timeline .markdown-body, .pull-discussion-timeline .comment-body",
   prAuthor: ".gh-header-meta .author, .gh-header-meta a.author",
-  baseBranch: ".commit-ref.base-ref .css-truncate-target, .base-ref .css-truncate-target",
+  // The classic diff page marks only the head ref; the base is the other one.
+  baseBranch:
+    ".base-ref .css-truncate-target, .gh-header-meta .commit-ref:not(.head-ref) .css-truncate-target",
   headBranch: ".commit-ref.head-ref .css-truncate-target, .head-ref .css-truncate-target",
   filesChangedTab: "a#files_tab .Counter, a.js-pull-request-tab[href*='/files'] .Counter",
   fileRowsInDiff: '.file[data-tagsearch-path], table[aria-label^="Diff for: "]',

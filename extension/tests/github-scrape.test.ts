@@ -7,8 +7,8 @@ const FIXTURE = `
   <h1 class="gh-header-title"><span class="js-issue-title">feat: bcrypt migration</span></h1>
   <div class="gh-header-meta">
     <a class="author">octocat</a>
+    <span class="commit-ref"><span class="css-truncate-target">main</span></span>
     <span class="commit-ref head-ref"><span class="css-truncate-target">feature/bcrypt</span></span>
-    <span class="commit-ref base-ref"><span class="css-truncate-target">main</span></span>
   </div>
 </div>
 <div class="pull-discussion-timeline">
@@ -44,6 +44,14 @@ describe("scrapePr", () => {
     expect(out.data.title).toBeNull();
     expect(out.data.description).toBeNull();
     expect(out.warnings.length).toBeGreaterThan(0);
+  });
+
+  it("warns when only one branch can be read", () => {
+    // The daemon cannot compute a diff without the base branch.
+    document.querySelector(".commit-ref:not(.head-ref)")!.remove();
+    const out = scrapePr();
+    expect(out.data.head_branch).toBe("feature/bcrypt");
+    expect(out.warnings.some((w) => w.includes("missing base/head"))).toBe(true);
   });
 
   it("extracts head_sha from the octolytics meta tag", () => {

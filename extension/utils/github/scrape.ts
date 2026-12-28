@@ -172,7 +172,8 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
 
   // Soft-warn on a few high-value missing fields.
   if (!data.title) warnings.push("missing title — selectors may need refresh");
-  if (loc && data.base_branch === null && data.head_branch === null) {
+  // Either one missing leaves the daemon unable to compute the PR diff.
+  if (loc && (data.base_branch === null || data.head_branch === null)) {
     warnings.push("missing base/head — selectors may need refresh");
   }
   // Only the diff view's payload carries review threads. On the Conversation
@@ -180,7 +181,12 @@ export function scrapePr(doc: ParentNode = globalThis.document): ScrapeOutput {
   // have changed there is a false alarm — and the reviewer cannot tell it from
   // a real one.
   if (loc && isDiffView() && !comments) {
-    warnings.push("could not read review comments — payload shape may have changed");
+    // The classic page (which GitHub still serves signed out) has no payload.
+    warnings.push(
+      embedded
+        ? "could not read review comments — payload shape may have changed"
+        : "review comments can't be read on this version of GitHub's page",
+    );
   }
 
   return { data, warnings };
