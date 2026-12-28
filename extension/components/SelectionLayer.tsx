@@ -6,10 +6,12 @@ import {
   CODE_CELL_SEL,
   FILE_CONTAINER_SEL,
   NUM_CELL_SEL,
+  codeOf,
   hitTestLine,
   pickIdentifier,
   textOfLines,
 } from "../utils/github/diff";
+import { THREAD_SEL } from "../utils/github/comments";
 import {
   installCommentAffordance,
   watchGithubLineSelection,
@@ -20,10 +22,10 @@ export interface SelectionLayerProps {
   enabled?: boolean;
 }
 
-/** Which character of the cell's text was clicked. Past the end of the line
- *  this is the text's length, which names no identifier. */
-function columnAt(cell: Element, ev: MouseEvent): number {
-  const doc = cell.ownerDocument as Document & {
+/** Which character of the line was clicked. Past its end this is the text's
+ *  length, which names no identifier. */
+function columnAt(code: Element, ev: MouseEvent): number {
+  const doc = code.ownerDocument as Document & {
     caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
     caretRangeFromPoint?: (x: number, y: number) => Range | null;
   };
@@ -31,9 +33,10 @@ function columnAt(cell: Element, ev: MouseEvent): number {
   // Chrome before 128 has only the older call.
   const range = pos ? null : doc.caretRangeFromPoint?.(ev.clientX, ev.clientY);
   const node = pos?.offsetNode ?? range?.startContainer;
-  if (!node || !cell.contains(node)) return 0;
+  if (!node) return 0;
+  if (!code.contains(node)) return code.textContent?.length ?? 0;
   const before = doc.createRange();
-  before.selectNodeContents(cell);
+  before.selectNodeContents(code);
   before.setEnd(node, pos?.offset ?? range?.startOffset ?? 0);
   return before.toString().length;
 }
@@ -64,6 +67,9 @@ export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps
       if (el.closest("a, button, input, select, textarea, summary, [role='button']")) return;
       if (!el.closest(FILE_CONTAINER_SEL)) return;
       if (!el.closest(`${NUM_CELL_SEL}, ${CODE_CELL_SEL}`)) return;
+      // The React UI renders review threads inside the code cell; clicking in
+      // one is not clicking the line. They have their own control.
+      if (el.closest(THREAD_SEL)) return;
       const hit = hitTestLine(target);
       if (!hit) return;
       // Which side of a split/replacement row the click landed on — text
@@ -82,8 +88,9 @@ export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps
           el.closest(CODE_CELL_SEL) ??
           (target as Element | null)?.closest?.("tr")?.querySelector?.(CODE_CELL_SEL);
         if (td) {
-          const text = td.textContent ?? "";
-          const col = columnAt(td, ev);
+          const code = codeOf(td);
+          const text = code.textContent ?? "";
+          const col = columnAt(code, ev);
           const ident = pickIdentifier(text, col);
           if (ident) {
             onSelect({

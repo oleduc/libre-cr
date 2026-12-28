@@ -5,6 +5,7 @@
 
 import {
   CODE_CELL_SEL,
+  codeOf,
   ensureFileRendered,
   fileContainer,
   findRow,
@@ -116,7 +117,10 @@ export function highlightLines(
           const chip = ctx.root.createElement("span");
           chip.className = "libre-cr-label";
           chip.textContent = input.label; // never innerHTML
-          cell.appendChild(chip);
+          // Next to the line, not below a review thread in the same cell.
+          const code = codeOf(cell);
+          if (code === cell) cell.appendChild(chip);
+          else code.after(chip);
         }
       }
     }

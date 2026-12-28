@@ -20,9 +20,17 @@ export interface ResolvedLine extends DiffLineRef {
 export const FILE_CONTAINER_SEL = '[data-tagsearch-path], table[aria-label^="Diff for: "]';
 /** Line-number cells, either DOM. */
 export const NUM_CELL_SEL = "td.blob-num, td[data-line-number]";
-/** Code cells, either DOM. */
-export const CODE_CELL_SEL = "td.blob-code, td.diff-text-cell";
+/** Code cells, either DOM. GitHub hashes the React UI's class names now
+ *  (`diffTextCell__iDACzF`), so match its attribute; `diff-text-cell` is what
+ *  it was before. `:is()` keeps this one selector, so callers can append to it. */
+export const CODE_CELL_SEL = ':is(td.blob-code, td.diff-text-cell, td[data-diff-cell="text"])';
 const DIFF_FOR = "Diff for: ";
+
+/** The part of a code cell that holds the line itself. The React UI also puts
+ *  review threads in the cell, and a comment must never be quoted as code. */
+export function codeOf(cell: Element): HTMLElement {
+  return cell.querySelector<HTMLElement>(":scope > code") ?? (cell as HTMLElement);
+}
 
 /** File path of a diff container matched by `FILE_CONTAINER_SEL`, either DOM. */
 export function filePathOf(el: Element): string | null {
@@ -176,7 +184,7 @@ export function textOfLines(
         ? row?.querySelector<HTMLElement>(`${CODE_CELL_SEL}[data-diff-side="${side}"]`)
         : null) ?? row?.querySelector<HTMLElement>(CODE_CELL_SEL);
     if (!cell) continue;
-    const clone = cell.cloneNode(true) as HTMLElement;
+    const clone = codeOf(cell).cloneNode(true) as HTMLElement;
     clone.querySelectorAll(".libre-cr-label").forEach((c) => c.remove());
     out.push(clone.textContent ?? "");
   }

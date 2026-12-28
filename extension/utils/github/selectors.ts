@@ -26,7 +26,7 @@ export const SELECTORS = {
   fileRowsInDiff: '.file[data-tagsearch-path], table[aria-label^="Diff for: "]',
   diffTableRow: "tr.js-file-line-container > tr, table.diff-table tr",
   diffLineNumber: "td.blob-num.js-line-number, td.blob-num, td[data-line-number]",
-  diffLineCode: "td.blob-code, td.diff-text-cell",
+  diffLineCode: 'td.blob-code, td.diff-text-cell, td[data-diff-cell="text"]',
   /** React UI ships page data as JSON; the head SHA lives in `headOid`. */
   embeddedData: 'script[type="application/json"][data-target="react-app.embeddedData"]',
   // PR head ref SHA. GitHub injects this as a meta tag on PR pages; we read
@@ -36,4 +36,4 @@ export const SELECTORS = {
     "meta[name='octolytics-dimension-pull_request_head_sha'], meta[name='octolytics-pull_request_head_sha']",
 };
 
-export const SELECTOR_VERSION = 3;
+export const SELECTOR_VERSION = 4;
