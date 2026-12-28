@@ -41,8 +41,6 @@ jobs:
   extension:
     name: Browser extension
     runs-on: ubuntu-latest
-    # Becomes meaningful in Phase 5 when the extension scaffold lands.
-    if: ${{ hashFiles('extension/package.json') != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -64,9 +62,7 @@ jobs:
     name: Browser E2E (Playwright)
     runs-on: ubuntu-latest
     # Loads the built extension into real Chromium and drives it against a
-    # spawned `libre-cr-review` daemon. Gated behind the same path-check as
-    # the extension job so a cold-clone CI still passes.
-    if: ${{ hashFiles('extension/package.json') != '' }}
+    # spawned `libre-cr-review` daemon.
     env:
       # Turn "binaries failed to build → skip" into a hard failure in CI so a
       # broken Rust build can't show green browser E2E.
