@@ -29,7 +29,7 @@ const DIFF_FOR = "Diff for: ";
 /** The part of a code cell that holds the line itself. The React UI also puts
  *  review threads in the cell, and a comment must never be quoted as code. */
 export function codeOf(cell: Element): HTMLElement {
-  return cell.querySelector<HTMLElement>(":scope > code") ?? (cell as HTMLElement);
+  return cell.querySelector<HTMLElement>(":scope > code, :scope > .blob-code-inner") ?? (cell as HTMLElement);
 }
 
 /** File path of a diff container matched by `FILE_CONTAINER_SEL`, either DOM. */

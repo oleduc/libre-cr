@@ -146,11 +146,11 @@ describe("GitHub React UI with hashed class names", () => {
     expect(textOfLines(FILE, 36, 36, document, "left")).toBe("-old_name");
   });
 
-  it("puts a highlight's caption next to the code, before the thread", () => {
+  it("puts a highlight's caption just before the code", () => {
     const ctx = { root: document, nextEffectId: () => "e1" };
     highlightLines(ctx as never, { file: FILE, start_line: 36, end_line: 36, label: "Renamed" });
     const chip = document.querySelector(".libre-cr-label")!;
     expect(chip.textContent).toBe("Renamed");
-    expect(chip.previousElementSibling?.tagName).toBe("CODE");
+    expect(chip.nextElementSibling?.tagName).toBe("CODE");
   });
 });

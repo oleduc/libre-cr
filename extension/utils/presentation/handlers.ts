@@ -117,10 +117,11 @@ export function highlightLines(
           const chip = ctx.root.createElement("span");
           chip.className = "libre-cr-label";
           chip.textContent = input.label; // never innerHTML
-          // Next to the line, not below a review thread in the same cell.
+          // Before the code: it floats right, and after the code's block it
+          // would drop to a line of its own.
           const code = codeOf(cell);
           if (code === cell) cell.appendChild(chip);
-          else code.after(chip);
+          else code.before(chip);
         }
       }
     }
