@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   MAX_HIGHLIGHT_LINES,
@@ -59,11 +59,21 @@ describe("presentation handlers", () => {
     expect(annotation.textContent).toContain("<script>nope</script>");
   });
 
-  it("scroll_to flashes a row", () => {
-    const ctx = makeContext();
-    const r = scrollTo(ctx, { file: "src/auth.ts", line: 12 });
-    expect(r.ok).toBe(true);
-    expect(document.querySelector(".libre-cr-flash")).not.toBeNull();
+  it("scroll_to flashes a row briefly and leaves its highlight alone", () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = makeContext();
+      highlightLines(ctx, { file: "src/auth.ts", start_line: 12, label: "Look" });
+      const r = scrollTo(ctx, { file: "src/auth.ts", line: 12 });
+      expect(r.ok).toBe(true);
+      const row = document.querySelector("[data-libre-cr-flash]")!;
+      expect(row.getAttribute("data-libre-cr-tag")).toBe("highlight");
+      vi.advanceTimersByTime(1500);
+      expect(row.hasAttribute("data-libre-cr-flash")).toBe(false);
+      expect(row.getAttribute("data-libre-cr-tag")).toBe("highlight");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("open_link rejects javascript:, data:, and file: URLs", () => {
