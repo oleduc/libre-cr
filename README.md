@@ -51,7 +51,7 @@ rest of the stack. See the [FAQ](docs/user-guide/faq.md).
 ## Quick start
 
 ```sh
-# 1. Build (Rust stable + Node 20/pnpm 9 required)
+# 1. Build (Rust 1.95+, Node 22 or 24, and pnpm required)
 cargo build --release
 cd extension && pnpm install && pnpm build && cd ..
 

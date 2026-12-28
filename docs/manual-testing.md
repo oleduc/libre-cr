@@ -11,7 +11,7 @@ duplicating them:
 - [Developer docs](development/README.md) — [setup](development/setup.md), [testing](development/testing.md) (the authoritative suite/command reference)
 
 Prerequisites for any live tier: `git`, Chrome ≥ 120 (or Firefox ≥ 121), a Rust
-toolchain, and Node 20 + pnpm 9. An LLM API key is **only** needed for Tier 3.
+toolchain (1.95+), and Node 22 or 24 + pnpm. An LLM API key is **only** needed for Tier 3.
 
 ---
 

@@ -4,8 +4,8 @@
 import type { AskSession } from "../daemon/ws";
 import { findRow, scrollIntoViewSettled } from "../github/diff";
 import {
-  PresentationContext,
-  PresentationResult,
+  type PresentationContext,
+  type PresentationResult,
   clearPresentation,
   dispatchPresentationCall,
   makeContext,

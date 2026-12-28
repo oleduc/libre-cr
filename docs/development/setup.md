@@ -4,9 +4,9 @@
 
 | Tool | Version | Pinned by |
 |---|---|---|
-| Rust | stable channel (MSRV 1.82) | `rust-toolchain.toml` (also pulls `rustfmt` + `clippy`) |
-| Node | 20+ | `.github/workflows/ci.yml` uses Node 20 |
-| pnpm | 9.x | `extension/package.json` `"packageManager": "pnpm@9.12.0"` |
+| Rust | stable channel (MSRV 1.95) | `rust-toolchain.toml` (also pulls `rustfmt` + `clippy`) |
+| Node | 22.22.2+ or 24.15+ (older 22/24 releases only get an install warning, from jsdom) | `.github/workflows/ci.yml` uses Node 24 |
+| pnpm | 12.x | `extension/package.json` `"packageManager"`; pnpm 10+ and corepack switch to it automatically |
 | git | any modern | the code daemon shells out to `git` for `fetch`/`worktree add` |
 
 ```sh
@@ -15,7 +15,6 @@ rustup show            # should report the stable toolchain + rustfmt, clippy
 
 # Node/pnpm via corepack (ships with Node)
 corepack enable
-corepack prepare pnpm@9 --activate
 ```
 
 ## First build
