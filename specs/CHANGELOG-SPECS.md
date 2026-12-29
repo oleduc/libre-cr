@@ -468,6 +468,14 @@ evidence the model could still see, and now it sees all that fits.
 "No Tailwind" was right for a few hundred lines of CSS. Menus, dialogs, focus
 handling and dark mode are what a component library is for.
 
+## 2026-12-29 — stale base branches, and no notice for shortened results
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `03` § Worktree management | A matching `expected_sha` skips all fetching | It still refreshes the branches, once per repository per run | Changed |
+| `04` § Worktree freshness | A checkout on the page's commit is ready | Ready once this daemon run has prepared it; `worktree_checking` until then | Changed |
+| `05`, `10` § Reporting what was cut | A notice under the answer and a mark on the call | The mark on the call | Changed |
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

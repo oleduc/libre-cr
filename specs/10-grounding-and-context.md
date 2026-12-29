@@ -224,8 +224,7 @@ a log line this time (see below).
 
 ## Reporting what was cut
 
-A shortened answer that looks complete is worse than a visible gap, so
-truncation is reported on both sides.
+Truncation is reported on both sides.
 
 **To the model:** the note inside the truncated result, above.
 
@@ -236,11 +235,13 @@ truncation is reported on both sides.
   "truncated_from": 589499 }
 ```
 
-Absent when nothing was cut. The panel renders two things from it — a
-per-trace marker in the thinking trace (`get_pr_diff ⚠ truncated from 589,499
-chars`, so it is clear *which* call was shortened) and a per-turn notice under
-the answer naming the count, the largest original size, and where to raise the
-caps.
+Absent when nothing was cut. The panel marks the call it belongs to, with
+"truncated from 589,499 chars" beside its result.
+
+It used to put a notice under the answer too. That came up in ordinary answers
+where the model had gone on to read the parts it needed, and it advised raising
+the caps, which is rarely the fix. A warning on answers that are fine teaches
+the reviewer to ignore it.
 
 **A failed turn leaves evidence.** When a turn fails for any reason it is
 logged at error level with the session id, and persisted as a turn with status

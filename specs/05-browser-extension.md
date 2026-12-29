@@ -350,11 +350,10 @@ Behavior:
   task boxes go to `text/plain`, with the HTML kept for rich-text targets. A
   partial inline selection stays plain text. Pasting an answer into a review
   comment was otherwise a flattened wall of text.
-- **Truncated evidence is announced.** When a `tool_result` frame carries
-  `truncated_from`, the call is marked, with "truncated from 589,499 chars" beside its result,
-  and the answer shows a notice naming how many results were shortened and where
-  to raise the caps. A shortened answer that looks complete is worse than a
-  visible gap — see `10-grounding-and-context.md` § Reporting what was cut.
+- **Truncated evidence is marked on its call.** When a `tool_result` frame
+  carries `truncated_from`, the call gets a warning mark, with "truncated from
+  589,499 chars" beside its result. The answer itself carries no notice — see
+  `10-grounding-and-context.md` § Reporting what was cut.
 - **Conversation restores.** The panel rebuilds the conversation from
   `GET /v1/sessions/:id` on load — messages with their selection, answers with
   their tool calls, editable notes, and markers for stopped or failed answers. A session with no

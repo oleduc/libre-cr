@@ -5,7 +5,6 @@ import {
   CopyIcon,
   HighlighterIcon,
   StickyNoteIcon,
-  TriangleAlertIcon,
 } from "lucide-react";
 import { cn } from "cn";
 
@@ -24,7 +23,6 @@ import {
   messageSelection,
   messageText,
   placedSteps,
-  toolParts,
 } from "../utils/chat";
 import { copyToClipboard } from "../utils/clipboard";
 import { useSmoothText } from "../utils/smooth-text";
@@ -112,9 +110,6 @@ function Answer({
   const blocks = answerBlocks(message);
   const text = messageText(message);
   const steps = placedSteps(message);
-  // Truncated tool results mean the model answered from less than it asked
-  // for, so the reviewer has to be told rather than left guessing.
-  const truncated = toolParts(message).flatMap((t) => t.truncated_from ?? []);
   return (
     <MessageRow data-testid="answer" data-status={message.status}>
       <MessageContent>
@@ -144,19 +139,6 @@ function Answer({
         {message.error ? (
           <Callout icon={<CircleAlertIcon />} className="border-destructive/40 text-destructive">
             {message.error}
-          </Callout>
-        ) : null}
-        {truncated.length > 0 ? (
-          <Callout
-            icon={<TriangleAlertIcon />}
-            className="border-attention/40 text-attention"
-            data-testid="truncation-notice"
-          >
-            {truncated.length} tool result{truncated.length === 1 ? "" : "s"} hit the context limits
-            and {truncated.length === 1 ? "was" : "were"} shortened (largest:{" "}
-            {Math.max(...truncated).toLocaleString()} chars) — this answer may be missing detail.
-            Raise the caps in the daemon's config page (the popup's "Configure daemon" link), under
-            Context limits.
           </Callout>
         ) : null}
         {!streaming && text ? (
