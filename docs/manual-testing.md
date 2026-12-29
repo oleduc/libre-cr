@@ -247,7 +247,7 @@ way you found it.
 ### Looks
 
 - [ ] Each of GitHub's themes (its Appearance settings: light, dark, dimmed, high contrast): the panel follows without a reload. Text, buttons, code and pop-ups are readable
-- [ ] Light or Dark in the options overrides that
+- [ ] "Always light" or "Always dark" in the options overrides that, after a reload; "Match GitHub" follows again
 - [ ] The menu, tooltips, "Save as note" and the export window look like the panel and aren't cut off, floating and docked
 - [ ] With "Reduce motion" on in the system settings, nothing slides, shimmers or spins
 - [ ] By keyboard alone: Tab reaches every button, with a visible ring; the menu and pop-ups close with Escape and give the focus back

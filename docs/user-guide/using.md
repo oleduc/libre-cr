@@ -4,7 +4,7 @@ This page walks through a review session from opening the PR to pasting the fini
 
 ## Open a PR
 
-Navigate to any GitHub pull request. The content script detects the PR page and shows a round **CR** button at the bottom right. Clicking it opens the panel: a chat about this PR, in a window you can drag and resize. It follows GitHub's light or dark theme, unless you choose one in the options. Closing it only hides it; an answer in progress goes on.
+Navigate to any GitHub pull request. The content script detects the PR page and shows a round **CR** button at the bottom right. Clicking it opens the panel: a chat about this PR, in a window you can drag and resize. It follows GitHub's light or dark theme, unless **Panel theme** in the extension's options is set to always light or always dark. Closing it only hides it; an answer in progress goes on.
 
 The panel icon in the title bar (**Dock to the right**) docks it: a full-height column on the right, with GitHub's page taking the rest of the window. Drag the column's left edge to resize it. The choice applies to every PR and is remembered; the same button makes the panel float again, where you had it on this PR. Closing the panel gives GitHub the full width back. In a window under 1200 px there isn't room for both, so the panel floats until you widen it.
 

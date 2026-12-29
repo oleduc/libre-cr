@@ -152,8 +152,14 @@ export function Options() {
       </section>
 
       <section style={{ marginTop: 16 }}>
-        <h2 style={{ fontSize: 14 }}>Theme override</h2>
-        {(["system", "dark", "light"] as Theme[]).map((t) => (
+        <h2 style={{ fontSize: 14 }}>Panel theme</h2>
+        {(
+          [
+            ["system", "Match GitHub"],
+            ["light", "Always light"],
+            ["dark", "Always dark"],
+          ] as [Theme, string][]
+        ).map(([t, label]) => (
           <label key={t} style={{ marginRight: 8, fontSize: 13 }}>
             <input
               type="radio"
@@ -163,7 +169,7 @@ export function Options() {
               onChange={() => onThemeChange(t)}
             />
             {" "}
-            {t}
+            {label}
           </label>
         ))}
       </section>
