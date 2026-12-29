@@ -34,11 +34,13 @@ Verbs are buttons in the panel — prompt-tuned shortcuts that run the same agen
 
 ## Free-form questions
 
-The text box at the bottom is the unnamed verb: type anything, **Enter** sends (**Shift-Enter** for a newline). Use it for follow-ups, cross-cutting questions ("how does the auth flow work in this repo?"), or meta questions ("what should I be careful about in this PR?"). Answers stream in token by token; one question runs at a time.
+The text box at the bottom is the unnamed verb: type anything, **Enter** sends (**Shift-Enter** for a newline). Use it for follow-ups, cross-cutting questions ("how does the auth flow work in this repo?"), or meta questions ("what should I be careful about in this PR?"). Answers stream in token by token, one at a time. While one is being written, **Stop** ends it there and keeps what was written.
+
+The assistant gets the whole conversation with every message, including the code each message was about and what it read for its earlier answers. In a very long conversation the oldest tool results are shortened first (`max_history_chars`, see [Configuration](configuration.md)).
 
 ## Thinking trace
 
-Every answer carries a collapsed **thinking trace** — the sequence of tool calls the agent made (file reads, greps, git log, …) with truncated result previews. Click `[▾] thinking trace (N tool calls)` to expand it. Look here when you're skeptical of an answer: it shows exactly what evidence was gathered. Older Q&A turns auto-collapse to one-line summaries; click to re-expand.
+Every answer carries a collapsed **thinking trace** — the sequence of tool calls the agent made (file reads, greps, git log, …) with truncated result previews. Click `[▾] thinking trace (N tool calls)` to expand it. Look here when you're skeptical of an answer: it shows exactly what evidence was gathered.
 
 ## Presentation effects
 

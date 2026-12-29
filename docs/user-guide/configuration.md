@@ -143,7 +143,7 @@ Our test files end in _test.go only; ignore the legacy spec/ tree.
 | Field | Default | Meaning |
 |---|---|---|
 | `max_tool_turns` | `25` | Max tool-call rounds the agent may take per question |
-| `max_history_messages` | `30` | Conversation messages replayed as context per question |
+| `max_history_chars` | `200000` | How much of the earlier conversation goes along with a new message. Over it, the oldest tool results are shortened first |
 | `session_idle_evict_days` | `90` | Sessions idle longer than this are cleaned up |
 
 ## Mock provider mode

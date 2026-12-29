@@ -214,7 +214,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT turn_id, session_id, ordinal, kind, status, verb, question,
              selection, answer, user_content, severity, usage_in, usage_out, created_at,
-             source_turn_id
+             source_turn_id, error
              FROM turns WHERE session_id=?1 ORDER BY ordinal ASC",
         )?;
         let rows = stmt.query_map(params![session_id], row_to_turn)?;
@@ -225,75 +225,37 @@ impl Store {
         Ok(out)
     }
 
-    /// Every successful presentation call this session made, by turn, in the
-    /// order they were applied.
-    ///
-    /// One query rather than a `list_traces` per turn: this runs on every
-    /// session open. Failed calls are left out — a call that painted nothing
-    /// then will paint nothing now.
-    pub async fn presentation_steps_by_turn(
+    /// Every tool call this session made, by turn, in the order they ran. One
+    /// query rather than a `list_traces` per turn: this runs on every session
+    /// open and before every answer.
+    pub async fn traces_by_turn(
         &self,
         session_id: &str,
-        tools: &[&str],
-    ) -> Result<std::collections::HashMap<String, Vec<(String, serde_json::Value)>>> {
+    ) -> Result<std::collections::HashMap<String, Vec<ToolTrace>>> {
         let conn = self.inner.lock().await;
-        let placeholders = tools.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-        let sql = format!(
-            "SELECT tr.turn_id, tr.tool_name, tr.input_json
-             FROM tool_traces tr JOIN turns t ON t.turn_id = tr.turn_id
-             WHERE t.session_id = ?1 AND tr.ok != 0 AND tr.tool_name IN ({placeholders})
-             ORDER BY t.ordinal ASC, tr.ordinal ASC"
-        );
-        let mut stmt = conn.prepare(&sql)?;
-        let mut args: Vec<&dyn rusqlite::ToSql> = vec![&session_id];
-        for t in tools {
-            args.push(t);
-        }
-        let rows = stmt.query_map(args.as_slice(), |r| {
-            let turn_id: String = r.get(0)?;
-            let tool: String = r.get(1)?;
-            let input_s: String = r.get(2)?;
-            Ok((
-                turn_id,
-                tool,
-                serde_json::from_str(&input_s).unwrap_or(serde_json::Value::Null),
-            ))
-        })?;
-        let mut out: std::collections::HashMap<String, Vec<(String, serde_json::Value)>> =
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {TRACE_COLUMNS} FROM tool_traces tr
+             JOIN turns t ON t.turn_id = tr.turn_id
+             WHERE t.session_id = ?1 ORDER BY t.ordinal ASC, tr.ordinal ASC"
+        ))?;
+        let mut out: std::collections::HashMap<String, Vec<ToolTrace>> =
             std::collections::HashMap::new();
-        for row in rows {
-            let (turn_id, tool, input) = row?;
-            out.entry(turn_id).or_default().push((tool, input));
+        for row in stmt.query_map(params![session_id], row_to_trace)? {
+            let trace = row?;
+            out.entry(trace.turn_id.clone()).or_default().push(trace);
         }
         Ok(out)
     }
 
     pub async fn list_traces(&self, turn_id: &str) -> Result<Vec<ToolTrace>> {
         let conn = self.inner.lock().await;
-        let mut stmt = conn.prepare(
-            "SELECT trace_id, turn_id, ordinal, tool_name, input_json, output_json, duration_ms, ok
-             FROM tool_traces WHERE turn_id=?1 ORDER BY ordinal ASC",
-        )?;
-        let rows = stmt.query_map(params![turn_id], |r| {
-            let input_s: String = r.get(4)?;
-            let output_s: String = r.get(5)?;
-            Ok(ToolTrace {
-                trace_id: r.get(0)?,
-                turn_id: r.get(1)?,
-                ordinal: r.get(2)?,
-                tool_name: r.get(3)?,
-                input_json: serde_json::from_str(&input_s).unwrap_or(serde_json::Value::Null),
-                output_json: serde_json::from_str(&output_s).unwrap_or(serde_json::Value::Null),
-                duration_ms: r.get(6)?,
-                ok: {
-                    let i: i64 = r.get(7)?;
-                    i != 0
-                },
-            })
-        })?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {TRACE_COLUMNS} FROM tool_traces tr
+             WHERE tr.turn_id = ?1 ORDER BY tr.ordinal ASC"
+        ))?;
         let mut out = Vec::new();
-        for r in rows {
-            out.push(r.map_err(Error::from)?);
+        for row in stmt.query_map(params![turn_id], row_to_trace)? {
+            out.push(row?);
         }
         Ok(out)
     }
@@ -323,6 +285,7 @@ impl Store {
             usage_out: 0,
             created_at: now_ms(),
             source_turn_id: None,
+            error: None,
         };
         let id = turn.turn_id.clone();
         self.insert_turn_auto_ordinal(&turn, &[]).await?;
@@ -356,6 +319,7 @@ impl Store {
             usage_out: 0,
             created_at: now_ms(),
             source_turn_id: source_turn_id.map(|s| s.to_string()),
+            error: None,
         };
         let id = turn.turn_id.clone();
         self.insert_turn_auto_ordinal(&turn, &[]).await?;
@@ -527,8 +491,8 @@ fn insert_turn_tx(conn: &Connection, t: &Turn, ordinal: i64, traces: &[ToolTrace
     conn.execute(
         "INSERT INTO turns(turn_id, session_id, ordinal, kind, status, verb,
           question, selection, answer, user_content, severity,
-          usage_in, usage_out, created_at, source_turn_id)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+          usage_in, usage_out, created_at, source_turn_id, error)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
         params![
             t.turn_id,
             t.session_id,
@@ -545,6 +509,7 @@ fn insert_turn_tx(conn: &Connection, t: &Turn, ordinal: i64, traces: &[ToolTrace
             t.usage_out,
             t.created_at,
             t.source_turn_id,
+            t.error,
         ],
     )?;
     // FTS sync
@@ -561,8 +526,9 @@ fn insert_turn_tx(conn: &Connection, t: &Turn, ordinal: i64, traces: &[ToolTrace
     for tr in traces {
         conn.execute(
             "INSERT INTO tool_traces(trace_id, turn_id, ordinal, tool_name,
-               input_json, output_json, duration_ms, ok)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+               input_json, output_json, duration_ms, ok, round, answer_offset,
+               truncated_from)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             params![
                 tr.trace_id,
                 tr.turn_id,
@@ -572,6 +538,9 @@ fn insert_turn_tx(conn: &Connection, t: &Turn, ordinal: i64, traces: &[ToolTrace
                 serde_json::to_string(&tr.output_json)?,
                 tr.duration_ms,
                 tr.ok as i64,
+                tr.round,
+                tr.answer_offset,
+                tr.truncated_from,
             ],
         )?;
     }
@@ -665,7 +634,30 @@ fn row_to_turn(r: &rusqlite::Row<'_>) -> rusqlite::Result<Turn> {
         usage_in: r.get::<_, Option<i64>>(11)?.unwrap_or(0),
         usage_out: r.get::<_, Option<i64>>(12)?.unwrap_or(0),
         created_at: r.get(13)?,
-        source_turn_id: r.get(14).ok().flatten(),
+        source_turn_id: r.get(14)?,
+        error: r.get(15)?,
+    })
+}
+
+const TRACE_COLUMNS: &str = "tr.trace_id, tr.turn_id, tr.ordinal, tr.tool_name, tr.input_json, \
+     tr.output_json, tr.duration_ms, tr.ok, tr.round, tr.answer_offset, tr.truncated_from";
+
+/// Reads a row selected with [`TRACE_COLUMNS`].
+fn row_to_trace(r: &rusqlite::Row<'_>) -> rusqlite::Result<ToolTrace> {
+    let input_s: String = r.get(4)?;
+    let output_s: String = r.get(5)?;
+    Ok(ToolTrace {
+        trace_id: r.get(0)?,
+        turn_id: r.get(1)?,
+        ordinal: r.get(2)?,
+        tool_name: r.get(3)?,
+        input_json: serde_json::from_str(&input_s).unwrap_or(serde_json::Value::Null),
+        output_json: serde_json::from_str(&output_s).unwrap_or(serde_json::Value::Null),
+        duration_ms: r.get(6)?,
+        ok: r.get::<_, i64>(7)? != 0,
+        round: r.get(8)?,
+        answer_offset: r.get(9)?,
+        truncated_from: r.get(10)?,
     })
 }
 
@@ -720,6 +712,7 @@ mod tests {
             usage_out: 2,
             created_at: now_ms(),
             source_turn_id: None,
+            error: None,
         };
         let tr = ToolTrace {
             trace_id: new_id("tr"),
@@ -730,6 +723,9 @@ mod tests {
             output_json: serde_json::json!({"matches":[]}),
             duration_ms: 5,
             ok: true,
+            round: 1,
+            answer_offset: 0,
+            truncated_from: None,
         };
         s.insert_turn(&t, &[tr]).await.unwrap();
         let turns = s.list_turns(&sess.session_id).await.unwrap();
@@ -989,6 +985,7 @@ mod tests {
             usage_out: 0,
             created_at: 0,
             source_turn_id: None,
+            error: None,
         };
         store.insert_turn(&t, &[]).await.unwrap();
         assert_eq!(

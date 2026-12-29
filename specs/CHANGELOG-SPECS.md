@@ -443,6 +443,18 @@ build first: one read-back, run by hand against a real finished review, before
 any schema or UI exists — because if that output is not worth reading, the rest
 is cheaply abandoned.
 
+## 2026-12-29 — the API became a chat API (protocol 2)
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `04` § Conversation | `WS …/ask`: a question in, `done { turn_id }` out; history as question/answer turns | `WS …/chat`: messages made of parts, one shape for the live answer and for the history; a `stop` frame | Changed |
+| `10` § Conversation context | Three tiers of replay, as text; expanded turns ride along (`context_turn_ids`); selections and stopped answers not replayed | The whole conversation as native messages, selections and stopped answers included, bounded by one cap | Changed |
+| `04`, `10` § limits | `max_history_messages` and four `replay_*` caps | `max_history_chars`. The old keys in a `review.toml` are ignored | Changed |
+| `02`, `05` § Protocol-version check | A mismatch logs a warning and never blocks | The panel says which side to update and stops | Changed |
+
+The expanded-turns gesture went because its reason did: it chose which old
+evidence the model could still see, and now it sees all that fits.
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

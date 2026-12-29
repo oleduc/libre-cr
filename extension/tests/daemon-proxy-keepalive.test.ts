@@ -26,7 +26,7 @@ describe("relayed WebSocket keepalive", () => {
 
   it("pings the background port while the socket is open and stops on close", () => {
     const { posted } = installFakeRuntime();
-    const ws = daemonWsFactory()!("ws://127.0.0.1:1/v1/sessions/s/ask");
+    const ws = daemonWsFactory()!("ws://127.0.0.1:1/v1/sessions/s/chat");
     expect(posted[0]).toMatchObject({ t: "open" });
     vi.advanceTimersByTime(KEEPALIVE_MS * 2 + 5);
     expect(posted.filter((m) => (m as { t: string }).t === "ping").length).toBe(2);

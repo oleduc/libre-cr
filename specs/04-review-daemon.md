@@ -33,7 +33,7 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
   Returns: `{ session_id, worktree_ready: bool, repo_local_path: string | null, pending_action: string | null, pr_diff_changed: bool, head_sha: string | null }`. `pending_action` is `"worktree_pending"` while the worktree is being prepared in the background; `pr_diff_changed` is `true` when the incoming `head_sha` differs from the one previously recorded for this PR (drives the "PR diff changed" banner).
 
 - **`GET /v1/sessions/:id`**
-  Full session state: PR metadata, conversation turns, current worktree path.
+  Full session state: PR metadata, `messages` (the whole conversation, oldest first; see below), current worktree path.
 
 - **`GET /v1/sessions`**
   List sessions (recent first). Supports `?limit=`, `?since=`.
@@ -41,48 +41,61 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 - **`DELETE /v1/sessions/:id`**
   Drop conversation and any user notes for this PR. Does not remove the worktree (that's the code daemon's eviction job).
 
-### Ask / streaming Q&A
+### Conversation
 
-- **`WS /v1/sessions/:id/ask`**
-  WebSocket upgrade. The client opens it once per Q&A turn (not per session — a fresh socket per question keeps state simple and lets either side disconnect cleanly).
+The API is a chat API. A conversation is a list of **messages**; the daemon holds it, and a client only ever sends the new one.
 
-  Client → server (first frame): `{ question: string, selection?: Selection, verb?: string, mute_presentations?: bool, context_turn_ids?: string[] }`
+```
+ChatMessage {
+  id, role: "user" | "assistant" | "note", status: "complete" | "stopped" | "error",
+  parts: [ { type: "text", text }
+         | { type: "context", selection }        ← what a user message is about
+         | { type: "tool", call_id, name, input, status: "ok" | "error",
+             preview, result_chars, truncated_from?, duration_ms } ],
+  created_at, action?, error?, usage?, severity?, source_message_id?
+}
+```
 
-  A `Selection` carries the selected code's `text` alongside its coordinates, so the model never has to count lines to find what the reviewer pointed at. A fourth variant, `kind: "comment"`, carries a GitHub review thread — its comments, and the file, line and diff side it annotates (specified, not built; see `05-browser-extension.md` § Review-comment selection). `context_turn_ids` names earlier turns of this session whose tool results should be replayed in full — the panel sends the ones the reviewer has left expanded. Ids that do not belong to the session are ignored. Both are specified in `10-grounding-and-context.md`.
+Parts are in the order they happened, so an answer's text and its tool calls interleave. Context belongs to the message it was sent with and stays there: a later message about other code does not change what an earlier one was about. Notes are part of the timeline and never reach the model. `preview` is the first 2,000 characters of a tool result; the daemon stores all of it.
 
-  When `mute_presentations` is `true` the daemon does not register the presentation tools for that turn at all, so the model cannot emit `presentation_call` frames — the mute toggle genuinely suppresses presentations rather than relying on the extension to ignore them. The extension also gates locally as defense in depth: while muted it answers any stray `presentation_call` with `{ ok: false, error: "presentation_muted" }`.
+- **`WS /v1/sessions/:id/chat`**
+  One connection carries one message and its answer. A session answers one message at a time; a second connection meanwhile gets a `409`.
 
-  Server → client frames:
+  Client → server:
   ```
-  { type: "tool_call",          name, input, call_id }
-  { type: "tool_result",        call_id, result_preview, truncated_from? }
+  { type: "message", parts, action?, mute_presentations? }           ← first frame
+  { type: "presentation_result", call_id, ok, result?, error?, message? }
+  { type: "stop" }
+  ```
+
+  `parts` is text plus at most one context. A `Selection` carries the selected code's `text` alongside its coordinates, so the model never has to count lines to find what the reviewer pointed at; the `kind: "comment"` variant carries a GitHub review thread (see `05-browser-extension.md` § Review-comment selection). `action` is the id of a verb.
+
+  When `mute_presentations` is `true` the daemon does not register the presentation tools for that answer at all, so the model cannot emit `presentation_call` frames. The extension also gates locally as defense in depth: while muted it answers any stray `presentation_call` with `{ ok: false, error: "presentation_muted" }`.
+
+  Server → client:
+  ```
+  { type: "message_start",      user_message_id, message_id }
   { type: "text_delta",         text }
+  { type: "tool_call",          call_id, name, input }
+  { type: "tool_result",        call_id, status, preview, result_chars, truncated_from?, duration_ms }
   { type: "presentation_call",  call_id, tool, input }     ← needs client reply
-  { type: "done",               turn_id, usage: { input_tokens, output_tokens } }
+  { type: "message_done",       message: ChatMessage }
   { type: "error",              message, recoverable: bool }
   ```
 
-  Additional client → server frames (after the initial `{question,…}`):
-  ```
-  { type: "presentation_result", call_id, ok, result?, error?, message? }
-  ```
+  An accepted message ends in exactly one `message_done`, whichever way the answer ended. Its `message` is what `GET /v1/sessions/:id` will return for it, and replaces what the client put together from the deltas. An `error` frame means there is no answer: the message was refused, or the answer could not be stored.
 
-  `presentation_call` frames carry tool calls the LLM made that target the
-  extension (highlight, annotate, scroll, open_link, clear). The extension
-  executes them locally and replies with `presentation_result`. See
-  `09-presentation-tools.md`.
+  `presentation_call` frames carry tool calls the LLM made that target the extension (highlight, annotate, scroll, open_link, clear). The extension executes them locally and replies with `presentation_result`. See `09-presentation-tools.md`.
 
-  The `tool_call` / `tool_result` frames are visible to the UI so the panel can show a "thinking trace" the user can expand. This is intentional — reviewers want to know what the agent looked at before trusting the answer.
+  `truncated_from` is present only when a tool result was too large to hand the model whole; it carries the original size in characters so the panel can say so rather than presenting a shortened answer as complete. The answer always completes — see `10-grounding-and-context.md` § The context budget.
 
-  `truncated_from` is present only when a tool result was too large to hand the model whole; it carries the original size in characters so the panel can say so rather than presenting a shortened answer as complete. The turn always completes — see `10-grounding-and-context.md` § The context budget.
-
-  Cancellation: the client closes the socket. The server aborts the in-flight LLM call and any pending tool dispatches, but persists the partial turn (with status `cancelled`) so it remains in conversation history.
+  Stopping: on `stop`, or when the client goes away, the server aborts the LLM call and any pending tool dispatches. The text so far, the finished tool calls and the tokens spent are stored with status `stopped`, and stay part of the conversation.
 
 ### Notes
 
 - **`POST /v1/sessions/:id/notes`**
-  Body: `{ content: string, anchor?: Selection }`
-  Adds a user note to the conversation timeline. Equivalent to a "turn" without an LLM call. Used by the "I want to remember this" button.
+  Body: `{ content: string, anchor?: Selection, severity?: string, source_message_id?: string }`
+  Adds a user note to the conversation timeline. Used by the "I want to remember this" button.
 
 - **`PATCH /v1/sessions/:id/notes/:note_id`**
 - **`DELETE /v1/sessions/:id/notes/:note_id`**
@@ -104,7 +117,7 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 
 ### Health
 
-- **`GET /v1/health`** → `{ ok, version, protocol_version, code_daemon: { connected, version } }`. `protocol_version` is `libre_cr_common::PROTOCOL_VERSION`; the extension does a soft compatibility check against its own copy. The `code_daemon` block reflects the real child state via the wrapper's health hook (the `{connected:true, version:"mock"}` fallback exists only for in-process tests).
+- **`GET /v1/health`** → `{ ok, version, protocol_version, code_daemon: { connected, version } }`. `protocol_version` is `libre_cr_common::PROTOCOL_VERSION`; the extension only talks to a daemon that speaks its own version. The `code_daemon` block reflects the real child state via the wrapper's health hook (the `{connected:true, version:"mock"}` fallback exists only for in-process tests).
 - **`GET /v1/health/code-daemon`** → detailed code-daemon health (`connected`, `version`, `last_error`, `restart_count`).
 
 ### Pairing
@@ -114,7 +127,7 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 
 ### Search and verbs
 
-- **`GET /v1/search?q=&limit=`** — cross-session full-text search over the conversation history (SQLite FTS5). Returns `{ results: [{ session_id, pr_url, turn_id, snippet, score }] }`.
+- **`GET /v1/search?q=&limit=`** — cross-session full-text search over the conversation history (SQLite FTS5). Returns `{ results: [{ session_id, pr_url, message_id, snippet, score }] }`.
 - **`GET /v1/verbs`** — the investigation-verb catalog as `[{ id, label, required_selection, description, suggested_tools }]`. See `06-investigation-verbs.md`.
 
 ### Configuration UI
@@ -280,9 +293,9 @@ Key properties:
 
 - **Streaming text** flows to the UI as it arrives. Tool calls also stream so the panel can show what's happening.
 - **Tool calls within a single LLM turn run in parallel** via `join_all`. A typical "find callers and history" question results in 2-3 concurrent tool dispatches; their result blocks are reassembled in the model's original order.
-- **Bounded** by `[limits] max_tool_turns` (default 25) — a config field, not a constant; the pseudo-code above uses `MAX_TOOL_TURNS`/`MAX_HISTORY` as shorthand for `ctx.limits.max_tool_turns` and `max_history_messages`. Past the bound, the agent has clearly gone off the rails — return an error. (Verbs that legitimately need many turns should chain explicitly, not blow this budget.)
-- **Cancellation** is via `tokio::select!` on the client-disconnect signal; partial state is persisted with `cancelled` status.
-- **Token usage is real.** The Anthropic stream parser reads `input_tokens` from `message_start` (`message.usage`) and `output_tokens` + `stop_reason` from `message_delta` (the API does not put them on `message_stop`); the OpenAI-compatible parser requests `stream_options: { include_usage: true }`. The final `done` frame and the per-turn `usage_in`/`usage_out` columns carry the actual tallies.
+- **Bounded** by `[limits] max_tool_turns` (default 25) — a config field, not a constant; the pseudo-code above uses `MAX_TOOL_TURNS` as shorthand for `ctx.limits.max_tool_turns`. Past the bound, the agent has clearly gone off the rails — return an error. (Verbs that legitimately need many turns should chain explicitly, not blow this budget.)
+- **Stopping** is via `tokio::select!` on the client's `stop` or its disconnect. Every ending — answered, stopped, failed — goes through the one place that stores the turn, with whatever it had by then.
+- **Token usage is real.** The Anthropic stream parser reads `input_tokens` from `message_start` (`message.usage`) and `output_tokens` + `stop_reason` from `message_delta` (the API does not put them on `message_stop`); the OpenAI-compatible parser requests `stream_options: { include_usage: true }`. The final message and the per-turn `usage_in`/`usage_out` columns carry the actual tallies.
 - **Turn ordinals are assigned inside the insert transaction** (`insert_turn_auto_ordinal`) so concurrent note/turn writes on a session can't collide on the `UNIQUE(session_id, ordinal)` constraint.
 
 ## Tool Router
@@ -301,7 +314,7 @@ When the agent invokes a tool, the router dispatches by category:
 
 The tool's `repo_path` argument is set automatically for tools that take one — the router knows the current session's worktree path and injects it. The agent never has to know the local filesystem layout.
 
-The presentation-tool category is only registered for turns that have an active WebSocket (i.e., reached via the extension's `/v1/sessions/:id/ask`). When the same agent loop is reached via the daemon's external MCP server (`ask_about_pr`), there is no extension to talk to and presentation tools are not registered. The agent simply doesn't see them in that mode.
+The presentation-tool category is only registered for turns that have an active WebSocket (i.e., reached via the extension's `/v1/sessions/:id/chat`). When the same agent loop is reached via the daemon's external MCP server (`ask_about_pr`), there is no extension to talk to and presentation tools are not registered. The agent simply doesn't see them in that mode.
 
 ## Internal Tools (Detailed)
 
@@ -655,7 +668,8 @@ CREATE TABLE turns (
   verb         TEXT,                        -- nullable
   question     TEXT,                        -- nullable for notes
   selection    TEXT,                        -- JSON; nullable
-  answer       TEXT,                        -- assistant final text; nullable for notes/cancelled
+  answer       TEXT,                        -- the answer's text, all rounds; nullable for notes
+  error        TEXT,                        -- why a turn with status "error" failed
   user_content TEXT,                        -- for kind="note": the user's note body
   severity     TEXT,                        -- for notes / agent-flagged issues
   usage_in     INTEGER,
@@ -674,6 +688,9 @@ CREATE TABLE tool_traces (
   output_json  TEXT NOT NULL,
   duration_ms  INTEGER NOT NULL,
   ok           INTEGER NOT NULL,            -- 0/1
+  round        INTEGER NOT NULL,            -- calls of one round were asked for together
+  answer_offset INTEGER NOT NULL,           -- bytes of the answer written before the call
+  truncated_from INTEGER,                   -- original size, when the model got less
   UNIQUE (turn_id, ordinal)
 );
 
@@ -682,6 +699,8 @@ CREATE VIRTUAL TABLE turns_fts USING fts5(
   content='turns', content_rowid='rowid'
 );
 ```
+
+A turn is stored as one row and read as two messages: the answer is cut at each round's `answer_offset`, so its text and its calls come back in the order they happened. Rows from before those columns existed have their calls first.
 
 Migrations live in a `_schema_version` table; the daemon refuses to run against a newer schema than it knows.
 
@@ -726,7 +745,6 @@ text = ""                      # prepended to system prompt every turn
 
 [limits]
 max_tool_turns = 25            # tool rounds before the model must answer
-max_history_messages = 30      # two per earlier exchange (question + answer)
 session_idle_evict_days = 90
 # Context caps. Everything the model sees is bounded, so a long conversation
 # cannot outgrow the model's context window. Exceeding a cap never fails the
@@ -735,10 +753,7 @@ session_idle_evict_days = 90
 # can say it happened.
 max_tool_result_chars = 20000  # one live tool result
 max_turn_tool_chars = 120000   # all live tool output for one answer
-replay_full_turns = 2          # recent answers replayed with their evidence
-replay_max_full_turns = 5      # ceiling incl. turns the panel expanded
-replay_result_chars = 20000    # per replayed tool result
-replay_turn_chars = 40000      # per replayed answer
+max_history_chars = 200000     # earlier conversation sent with a new message
 ```
 
 Why these are tunable rather than constants: the right values depend on the

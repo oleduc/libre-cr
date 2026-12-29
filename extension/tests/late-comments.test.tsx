@@ -17,7 +17,12 @@ vi.mock("../utils/daemon/proxy", () => ({
     }
     const body = url.endsWith("/v1/verbs")
       ? []
-      : { session_id: "s_1", worktree_ready: true, turns: [] };
+      : {
+          protocol_version: PROTOCOL_VERSION,
+          session_id: "s_1",
+          worktree_ready: true,
+          messages: [],
+        };
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   },
 }));
@@ -36,6 +41,7 @@ vi.mock("../utils/github/scrape", () => ({
   }),
 }));
 
+import { PROTOCOL_VERSION } from "../utils/daemon/frames";
 import { ContentApp } from "../components/ContentApp";
 
 const mount = (movedHere?: boolean) =>

@@ -85,7 +85,7 @@ Clicking "Save as note":
 
 1. Prompts for a severity (defaults to `info`).
 2. Optionally edit the text.
-3. POSTs `/v1/sessions/:id/notes` with the (edited) content and a back-reference to the source turn id.
+3. POSTs `/v1/sessions/:id/notes` with the (edited) content and a back-reference to the answer (`source_message_id`).
 
 This creates a new note turn. The original Q&A turn is unchanged. Severity attaches to the note, not the answer.
 
@@ -229,7 +229,7 @@ The conversation FTS index supports:
 ```
 GET /v1/search?q=<query>&limit=20
 → { "results": [
-      { session_id, pr_url, turn_id, snippet, score },
+      { session_id, pr_url, message_id, snippet, score },
       …
   ] }
 ```

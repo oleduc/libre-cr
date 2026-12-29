@@ -1,12 +1,12 @@
-// Protocol-version soft check: `getHealth()` compares the daemon's
-// `protocol_version` to ours and records `ui.protocol_mismatch` (warning
-// only — never a hard failure). Missing field = older daemon = compatible.
+// `getHealth()` compares the daemon's `protocol_version` to ours and records
+// `ui.protocol_mismatch` for the options page. The panel refuses to start on a
+// mismatch: see `protocol-mismatch-panel.test.tsx`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DaemonClient } from "../utils/daemon/client";
 import { PROTOCOL_VERSION } from "../utils/daemon/frames";
-import { recordProtocolCheck } from "../utils/daemon/protocol";
+import { protocolProblem, recordProtocolCheck } from "../utils/daemon/protocol";
 import { __resetMemoryStore, getKey, setKey } from "../utils/daemon/storage";
 
 function clientWithHealth(body: Record<string, unknown>): DaemonClient {
@@ -22,7 +22,7 @@ function clientWithHealth(body: Record<string, unknown>): DaemonClient {
   );
 }
 
-describe("protocol-version soft check", () => {
+describe("protocol-version check", () => {
   beforeEach(() => __resetMemoryStore());
   afterEach(() => vi.restoreAllMocks());
 
@@ -57,17 +57,22 @@ describe("protocol-version soft check", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("absent protocol_version (older daemon) does not warn", async () => {
+  it("a daemon that reports no version is an older one", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const c = clientWithHealth({ ok: true, version: "0.1.0" });
-    await c.getHealth();
-    expect(await getKey("ui.protocol_mismatch")).toBeUndefined();
-    expect(warn).not.toHaveBeenCalled();
+    await clientWithHealth({ ok: true, version: "0.1.0" }).getHealth();
+    expect(await getKey("ui.protocol_mismatch")).toMatchObject({ daemon: 0 });
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("says which side is behind", () => {
+    expect(protocolProblem({ protocol_version: PROTOCOL_VERSION })).toBeNull();
+    expect(protocolProblem({ protocol_version: PROTOCOL_VERSION - 1 })).toMatch(/Update the daemon/);
+    expect(protocolProblem({})).toMatch(/Update the daemon/);
+    expect(protocolProblem({ protocol_version: PROTOCOL_VERSION + 1 })).toMatch(/Update the extension/);
   });
 
   it("recordProtocolCheck returns false only on a real mismatch", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(await recordProtocolCheck({})).toBe(true);
     expect(await recordProtocolCheck({ protocol_version: PROTOCOL_VERSION })).toBe(true);
     expect(await recordProtocolCheck({ protocol_version: PROTOCOL_VERSION + 1 })).toBe(false);
   });

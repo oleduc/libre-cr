@@ -41,6 +41,7 @@ pub fn question_turn(session_id: &str, turn_id: &str, question: &str) -> Turn {
         usage_out: 0,
         created_at: chrono::Utc::now().timestamp_millis(),
         source_turn_id: None,
+        error: None,
     }
 }
 
@@ -60,6 +61,9 @@ pub fn trace(
         output_json: serde_json::json!({}),
         duration_ms: 1,
         ok,
+        round: 1,
+        answer_offset: 0,
+        truncated_from: None,
     }
 }
 

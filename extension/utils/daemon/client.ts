@@ -163,7 +163,7 @@ export class DaemonClient {
       version: string;
       protocol_version?: number;
     }>("GET", "/v1/health");
-    // Soft check — warns + records `ui.protocol_mismatch`, never throws.
+    // Records `ui.protocol_mismatch` for the options page, never throws.
     await recordProtocolCheck(health);
     return health;
   }
@@ -197,12 +197,12 @@ export class DaemonClient {
     content: string,
     anchor?: Selection,
     severity?: string,
-    source_turn_id?: string,
+    source_message_id?: string,
   ): Promise<{ note_id: string }> {
     return this.request(
       "POST",
       `/v1/sessions/${encodeURIComponent(id)}/notes`,
-      { content, anchor, severity, source_turn_id },
+      { content, anchor, severity, source_message_id },
     );
   }
 
@@ -213,7 +213,7 @@ export class DaemonClient {
     results: Array<{
       session_id: string;
       pr_url: string;
-      turn_id: string;
+      message_id: string;
       snippet: string;
       score: number;
     }>;

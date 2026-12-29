@@ -7,5 +7,7 @@ mod store;
 
 pub use crypto::{decrypt_value, encrypt_value, InstallKey};
 pub use migrations::SCHEMA_VERSION;
-pub use model::{Note, Session, Severity, ToolTrace, Turn, TurnKind, TurnStatus};
+pub use model::{
+    answer_steps, AnswerStep, Note, Session, Severity, ToolTrace, Turn, TurnKind, TurnStatus,
+};
 pub use store::Store;

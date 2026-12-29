@@ -9,7 +9,7 @@ type Status = "loading" | "not_paired" | "connected" | "unreachable";
 interface SearchHit {
   session_id: string;
   pr_url: string;
-  turn_id: string;
+  message_id: string;
   snippet: string;
   score: number;
 }
@@ -114,7 +114,7 @@ export function Popup() {
             <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
               {results.map((r) => (
                 <li
-                  key={r.turn_id}
+                  key={r.message_id}
                   style={{ fontSize: 12, marginBottom: 6, cursor: "pointer" }}
                   onClick={() => {
                     try {

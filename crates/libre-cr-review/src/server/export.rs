@@ -96,15 +96,19 @@ pub async fn build_export(
                     }
                     let status_note = match t.status {
                         TurnStatus::Ok => "",
-                        TurnStatus::Cancelled => " _(turn cancelled — no answer)_",
+                        TurnStatus::Cancelled => " _(stopped by the reviewer)_",
                         TurnStatus::Error => " _(turn failed)_",
                     };
+                    let (answer, error) = t.answer_and_error();
                     md.push_str(&format!(
                         "### Q: {}\n\nA:{} {}\n\n",
-                        t.question.clone().unwrap_or_default(),
+                        t.question.as_deref().unwrap_or_default(),
                         status_note,
-                        t.answer.clone().unwrap_or_default()
+                        answer
                     ));
+                    if let Some(error) = error {
+                        md.push_str(&format!("_(error: {error})_\n\n"));
+                    }
                     let traces = store.list_traces(&t.turn_id).await?;
                     if !traces.is_empty() {
                         md.push_str("<details><summary>tools</summary>\n\n");
@@ -355,6 +359,7 @@ mod tests {
             usage_out: 0,
             created_at: Utc::now().timestamp_millis(),
             source_turn_id: None,
+            error: None,
         };
         store.insert_turn(&t, &[]).await.unwrap();
         let r = build_export(
@@ -396,6 +401,7 @@ mod tests {
             usage_out: 0,
             created_at: Utc::now().timestamp_millis(),
             source_turn_id: None,
+            error: None,
         };
         let trace = ToolTrace {
             trace_id: "tr_1".into(),
@@ -406,6 +412,9 @@ mod tests {
             output_json: serde_json::json!({"error": "file_not_in_view", "message": "no rows for a.rs:69"}),
             duration_ms: 26,
             ok: true,
+            round: 1,
+            answer_offset: 0,
+            truncated_from: None,
         };
         store.insert_turn(&t, &[trace]).await.unwrap();
         let export = |io: bool| ExportRequest {

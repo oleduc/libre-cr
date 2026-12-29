@@ -7,7 +7,7 @@ import { QaPanel } from "../components/QaPanel";
 import { ExportModal } from "../components/ExportModal";
 import { getKey } from "../utils/daemon/storage";
 
-// Controllable stand-in for `AskSession` so tests can feed server frames
+// Controllable stand-in for `ChatSession` so tests can feed server frames
 // (e.g. `presentation_call`) into a mounted QaPanel.
 const { fakeSessions } = vi.hoisted(() => ({
   fakeSessions: [] as Array<{
@@ -20,7 +20,7 @@ const { fakeSessions } = vi.hoisted(() => ({
 
 vi.mock("../utils/daemon/ws", async (importOriginal) => {
   const original = await importOriginal<typeof import("../utils/daemon/ws")>();
-  class FakeAskSession {
+  class FakeChatSession {
     handlers = new Map<string, Set<(f: unknown) => void>>();
     sent: Array<{ call_id: string; ok: boolean; error?: string }> = [];
     init: unknown = null;
@@ -38,10 +38,11 @@ vi.mock("../utils/daemon/ws", async (importOriginal) => {
     onAny() {
       return () => {};
     }
+    stop() {}
     onClose() {
       return () => {};
     }
-    open(init: unknown): Promise<void> {
+    send(init: unknown): Promise<void> {
       this.init = init;
       fakeSessions.push({
         init,
@@ -60,7 +61,7 @@ vi.mock("../utils/daemon/ws", async (importOriginal) => {
     }
     close() {}
   }
-  return { ...original, AskSession: FakeAskSession };
+  return { ...original, ChatSession: FakeChatSession };
 });
 
 function mockClient(): DaemonClient {
@@ -152,7 +153,7 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
 
     await waitFor(() => expect(fakeSessions.length).toBe(1));
     const sess = fakeSessions[0]!;
-    // The AskInit carries the daemon-side flag too.
+    // The message frame carries the daemon-side flag too.
     expect((sess.init as { mute_presentations?: boolean }).mute_presentations).toBe(true);
 
     // Daemon misbehaves (ignores the flag) and emits a presentation call.

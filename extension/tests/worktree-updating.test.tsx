@@ -13,6 +13,7 @@ vi.mock("../utils/daemon/proxy", () => ({
   daemonFetch: () => async (url: string) => {
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    if (url.endsWith("/v1/health")) return json({ protocol_version: PROTOCOL_VERSION });
     if (url.endsWith("/v1/sessions")) {
       return json({
         session_id: "s_1",
@@ -23,10 +24,11 @@ vi.mock("../utils/daemon/proxy", () => ({
       });
     }
     // Never becomes ready: the banner is what this test is about.
-    return json({ session_id: "s_1", worktree_ready: false, turns: [] });
+    return json({ session_id: "s_1", worktree_ready: false, messages: [] });
   },
 }));
 
+import { PROTOCOL_VERSION } from "../utils/daemon/frames";
 import { ContentApp } from "../components/ContentApp";
 
 describe("a worktree behind the PR head", () => {

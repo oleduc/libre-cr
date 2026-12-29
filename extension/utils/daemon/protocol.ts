@@ -1,31 +1,40 @@
-// Soft protocol-version check against the daemon's `GET /v1/health`.
+// Protocol-version check against the daemon's `GET /v1/health`.
 //
 // `libre-cr-common::PROTOCOL_VERSION` is the source of truth; the daemon
-// reports it as `protocol_version` in the health body. A mismatch never
-// blocks anything (minor versions are wire-compatible by spec) — it just
-// logs a console warning and records `ui.protocol_mismatch` so the Options
-// diagnostics section can render it. A missing field (older daemon) is
-// treated as compatible.
+// reports it as `protocol_version` in the health body. The two sides are
+// updated separately, so either can be the one that is behind. A daemon that
+// reports nothing predates the field.
 
 import { PROTOCOL_VERSION } from "./frames";
 import { removeKey, setKey } from "./storage";
 
-export async function recordProtocolCheck(health: {
+interface Health {
   protocol_version?: number;
-}): Promise<boolean> {
-  const theirs = health.protocol_version;
-  if (typeof theirs !== "number" || theirs === PROTOCOL_VERSION) {
-    // Compatible (or pre-versioning daemon) — clear any stale warning.
+}
+
+/** What to tell the reviewer when the two cannot talk; null when they can. */
+export function protocolProblem(health: Health): string | null {
+  const theirs = health.protocol_version ?? 0;
+  if (theirs === PROTOCOL_VERSION) return null;
+  return theirs < PROTOCOL_VERSION
+    ? "The Libre CR daemon on this computer is older than this extension. Update the daemon and restart it, then reload this page."
+    : "This extension is older than the Libre CR daemon on this computer. Update the extension, then reload this page.";
+}
+
+/** Keep the outcome where the options page's diagnostics can show it. */
+export async function recordProtocolCheck(health: Health): Promise<boolean> {
+  const problem = protocolProblem(health);
+  if (!problem) {
     await removeKey("ui.protocol_mismatch");
     return true;
   }
+  const daemon = health.protocol_version ?? 0;
   console.warn(
-    `[libre-cr] daemon speaks protocol v${theirs} but this extension speaks v${PROTOCOL_VERSION} — ` +
-      "update the daemon or the extension if you see odd behavior.",
+    `[libre-cr] daemon speaks protocol v${daemon}, extension v${PROTOCOL_VERSION}. ${problem}`,
   );
   await setKey("ui.protocol_mismatch", {
     at: Date.now(),
-    daemon: theirs,
+    daemon,
     extension: PROTOCOL_VERSION,
   });
   return false;

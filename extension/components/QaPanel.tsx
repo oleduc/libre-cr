@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  type Message,
+  type NoteSeverity,
+  applyFrame,
+  failAnswer,
+  newExchange,
+} from "../utils/chat";
 import type { DaemonClient } from "../utils/daemon/client";
 import { daemonWsFactory } from "../utils/daemon/proxy";
-import { AskSession } from "../utils/daemon/ws";
-import type { VerbDescriptor } from "../utils/daemon/frames";
+import { ChatSession } from "../utils/daemon/ws";
+import type { MessageFrame, VerbDescriptor } from "../utils/daemon/frames";
 import { getKey, setKey } from "../utils/daemon/storage";
 import { createPresentationManager } from "../utils/presentation";
 import type { Selection } from "../utils/selection";
 import { selectionLabel, selectionSatisfies } from "../utils/selection";
-import { ConversationTurn, type NoteSeverity, type Turn } from "./ConversationTurn";
 import { ExportModal } from "./ExportModal";
+import { MessageView } from "./Message";
 import { TitleBar } from "./Shell";
 import { TourWidget } from "./TourWidget";
 
@@ -17,7 +24,7 @@ export interface QaPanelProps {
   client: DaemonClient;
   sessionId: string;
   /** Conversation restored from the daemon (page reload / reopened PR). */
-  initialTurns?: Turn[];
+  initialMessages?: Message[];
   prSlug: string;
   selection: Selection | null;
   onClearSelection: () => void;
@@ -35,24 +42,32 @@ export interface QaPanelProps {
   headSha?: string | null;
 }
 
-let turnSeq = 0;
-const newTurnId = () => `t_${++turnSeq}_${Date.now()}`;
+let sent = 0;
+
+function newNote(id: string, text: string, severity: NoteSeverity): Message {
+  return {
+    key: id,
+    id,
+    role: "note",
+    status: "complete",
+    parts: [{ type: "text", text }],
+    created_at: Date.now(),
+    severity,
+  };
+}
 
 export function QaPanel(props: QaPanelProps) {
   const [verbs, setVerbs] = useState<VerbDescriptor[]>([]);
-  const [turns, setTurns] = useState<Turn[]>(props.initialTurns ?? []);
-  // Current turns, readable inside runAsk without adding a state dep.
-  const turnsRef = useRef<Turn[]>(props.initialTurns ?? []);
-  useEffect(() => {
-    turnsRef.current = turns;
-  }, [turns]);
+  const [messages, setMessages] = useState<Message[]>(props.initialMessages ?? []);
   // A late-arriving restore only fills an untouched conversation.
   const restoredRef = useRef(false);
   useEffect(() => {
-    if (restoredRef.current || !props.initialTurns?.length) return;
+    if (restoredRef.current || !props.initialMessages?.length) return;
     restoredRef.current = true;
-    setTurns((t) => (t.length === 0 ? props.initialTurns! : t));
-  }, [props.initialTurns]);
+    setMessages((m) => (m.length === 0 ? props.initialMessages! : m));
+  }, [props.initialMessages]);
+  /** The answer being written, if any. */
+  const sessionRef = useRef<ChatSession | null>(null);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [effects, setEffects] = useState({ highlights: 0, annotations: 0, steps: 0 });
@@ -86,9 +101,9 @@ export function QaPanel(props: QaPanelProps) {
   // Putting a past answer's effects back on the diff. Recorded calls, replayed
   // — the manager's own `steps` only ever hold the current turn.
   const onShowPresentation = useCallback(
-    async (turnId: string, steps: { tool: string; input: Record<string, unknown> }[]) => {
+    async (messageKey: string, steps: { tool: string; input: Record<string, unknown> }[]) => {
       const result = await presentationRef.current.replaySteps(steps);
-      setEffectsFrom(result.applied > 0 ? turnId : null);
+      setEffectsFrom(result.applied > 0 ? messageKey : null);
       return result;
     },
     [],
@@ -178,7 +193,7 @@ export function QaPanel(props: QaPanelProps) {
   // Local mute gate (E1): keep the presentation manager's muted flag in sync
   // so `presentation_call` frames are answered with `presentation_muted`
   // instead of executed — even if the daemon doesn't honor the
-  // `mute_presentations` AskInit flag.
+  // `mute_presentations` flag.
   useEffect(() => {
     presentationRef.current.setMuted(presentationsMuted);
   }, [presentationsMuted]);
@@ -214,8 +229,15 @@ export function QaPanel(props: QaPanelProps) {
   };
 
   const runAsk = useCallback(
-    async (questionText: string, verb?: string) => {
-      if (asking) return;
+    async (text: string, action?: string) => {
+      if (sessionRef.current) return;
+      const session = new ChatSession(
+        props.client.auth.endpoint,
+        props.client.auth.token,
+        props.sessionId,
+        { wsFactory: daemonWsFactory() },
+      );
+      sessionRef.current = session;
       setAsking(true);
       setError(null);
       // Auto-clear previous effects and start a fresh replay list: the new
@@ -226,117 +248,28 @@ export function QaPanel(props: QaPanelProps) {
       setTourOpen(false);
       setTourArmed(false);
       autoOpenedRef.current = false;
-      const turnId = newTurnId();
-      // The answer about to be written owns the diff from here.
-      setEffectsFrom(turnId);
-      // Turns the reviewer left expanded carry their tool results into this
-      // ask: their daemon ids go on the wire and the daemon replays those
-      // turns at full fidelity.
-      const contextTurnIds: string[] = [];
-      for (const t of turnsRef.current) {
-        if (t.kind === "qa" && t.collapsed !== true && t.daemonTurnId) {
-          contextTurnIds.push(t.daemonTurnId);
-        }
-      }
-      // Mark earlier qa turns collapsed.
-      setTurns((all) =>
-        all.map((t) => (t.kind === "qa" ? { ...t, collapsed: true } : t)),
-      );
-      const newTurn: Turn = {
-        kind: "qa",
-        id: turnId,
-        question: questionText,
-        sel: props.selection ? selectionLabel(props.selection) : undefined,
-        answer: "",
-        thinking: [],
-        pending: true,
-        collapsed: false,
-      };
-      setTurns((t) => [...t, newTurn]);
-      const session = new AskSession(
-        props.client.auth.endpoint,
-        props.client.auth.token,
-        props.sessionId,
-        { wsFactory: daemonWsFactory() },
-      );
+      const key = `sent_${++sent}`;
+      setEffectsFrom(key);
+      setMessages((all) => [...all, ...newExchange(key, text, props.selection, action)]);
       presentationRef.current.attach(session);
-      session.on("text_delta", (f) => {
-        setTurns((all) =>
-          all.map((t) =>
-            t.kind === "qa" && t.id === turnId ? { ...t, answer: t.answer + f.text } : t,
-          ),
-        );
-      });
-      session.on("tool_call", (f) => {
-        setTurns((all) =>
-          all.map((t) =>
-            t.kind === "qa" && t.id === turnId
-              ? { ...t, thinking: [...(t.thinking ?? []), { call_id: f.call_id, name: f.name }] }
-              : t,
-          ),
-        );
-      });
-      session.on("done", (f) => {
-        // Remember the daemon's id so a later ask can name this turn in
-        // context_turn_ids while it stays expanded.
-        //
-        // The effects this answer placed are attached here too, from the calls
-        // the manager just recorded — so "Show on diff" works immediately,
-        // rather than only after a reload fetches them back from the session.
-        const placed = presentationRef.current.steps.map((step) => ({ ...step }));
-        setTurns((all) =>
-          all.map((t) =>
-            t.kind === "qa" && t.id === turnId
-              ? {
-                  ...t,
-                  daemonTurnId: f.turn_id,
-                  ...(placed.length ? { presentation: placed } : {}),
-                }
-              : t,
-          ),
-        );
-      });
-      session.on("tool_result", (f) => {
-        setTurns((all) =>
-          all.map((t) => {
-            if (t.kind !== "qa" || t.id !== turnId) return t;
-            const preview = JSON.stringify(f.result_preview).slice(0, 200);
-            return {
-              ...t,
-              thinking: (t.thinking ?? []).map((tt) =>
-                tt.call_id === f.call_id
-                  ? { ...tt, preview, truncatedFrom: f.truncated_from }
-                  : tt,
-              ),
-            };
-          }),
-        );
-      });
+      session.onAny((frame) => setMessages((all) => applyFrame(all, key, frame)));
+      const parts: MessageFrame["parts"] = [{ type: "text", text }];
+      if (props.selection) parts.unshift({ type: "context", selection: props.selection });
       try {
-        await session.open({
-          question: questionText,
-          selection: props.selection ?? undefined,
-          verb,
+        await session.send({
+          parts,
+          action,
           mute_presentations: presentationsMuted || undefined,
-          context_turn_ids: contextTurnIds.length ? contextTurnIds : undefined,
         });
       } catch (e) {
-        const msg = (e as Error).message;
-        setTurns((all) =>
-          all.map((t) =>
-            t.kind === "qa" && t.id === turnId ? { ...t, error: msg, pending: false } : t,
-          ),
-        );
-        setError(msg);
+        setMessages((all) => failAnswer(all, key, (e as Error).message));
       } finally {
-        setTurns((all) =>
-          all.map((t) => (t.kind === "qa" && t.id === turnId ? { ...t, pending: false } : t)),
-        );
         session.close();
+        sessionRef.current = null;
         setAsking(false);
       }
     },
-    [asking, presentationsMuted, props.client, props.selection, props.sessionId],
+    [presentationsMuted, props.client, props.selection, props.sessionId],
   );
 
   const onAsk = () => {
@@ -353,35 +286,22 @@ export function QaPanel(props: QaPanelProps) {
     void props.client
       .addNote(props.sessionId, q, props.selection ?? undefined)
       .then((r) => {
-        setTurns((t) => [
-          ...t,
-          { kind: "note", id: `n_${Date.now()}`, noteId: r.note_id, content: q, severity: "info" },
-        ]);
+        setMessages((all) => [...all, newNote(r.note_id, q, "info")]);
       })
       .catch((e) => setError(`Note failed: ${(e as Error).message}`));
   };
 
   const onSaveAsNote = useCallback(
-    async (sourceTurnId: string, text: string, severity: NoteSeverity) => {
+    async (sourceMessageId: string, text: string, severity: NoteSeverity) => {
       try {
         const r = await props.client.addNote(
           props.sessionId,
           text,
           props.selection ?? undefined,
           severity,
-          sourceTurnId,
+          sourceMessageId,
         );
-        setTurns((t) => [
-          ...t,
-          {
-            kind: "note",
-            id: `n_${Date.now()}`,
-            noteId: r.note_id,
-            content: text,
-            severity,
-            sourceTurnId,
-          },
-        ]);
+        setMessages((all) => [...all, newNote(r.note_id, text, severity)]);
       } catch (e) {
         setError(`Save as note failed: ${(e as Error).message}`);
       }
@@ -393,9 +313,11 @@ export function QaPanel(props: QaPanelProps) {
     async (noteId: string, text: string, severity: NoteSeverity) => {
       try {
         await props.client.updateNote(props.sessionId, noteId, { content: text, severity });
-        setTurns((all) =>
-          all.map((t) =>
-            t.kind === "note" && t.noteId === noteId ? { ...t, content: text, severity } : t,
+        setMessages((all) =>
+          all.map((m) =>
+            m.role === "note" && m.id === noteId
+              ? { ...m, parts: [{ type: "text", text }], severity }
+              : m,
           ),
         );
       } catch (e) {
@@ -409,19 +331,13 @@ export function QaPanel(props: QaPanelProps) {
     async (noteId: string) => {
       try {
         await props.client.deleteNote(props.sessionId, noteId);
-        setTurns((all) => all.filter((t) => !(t.kind === "note" && t.noteId === noteId)));
+        setMessages((all) => all.filter((m) => !(m.role === "note" && m.id === noteId)));
       } catch (e) {
         setError(`Delete note failed: ${(e as Error).message}`);
       }
     },
     [props.client, props.sessionId],
   );
-
-  const onToggleCollapse = useCallback((turnId: string, collapsed: boolean) => {
-    setTurns((all) =>
-      all.map((t) => (t.kind === "qa" && t.id === turnId ? { ...t, collapsed } : t)),
-    );
-  }, []);
 
   const showDiffBanner = props.prDiffChanged === true && !bannerDismissed;
 
@@ -513,23 +429,22 @@ export function QaPanel(props: QaPanelProps) {
         aria-live="polite"
         aria-relevant="additions text"
       >
-        {turns.length === 0 ? (
+        {messages.length === 0 ? (
           <div data-testid="empty-state" style={{ color: "#57606a", fontStyle: "italic" }}>
             <strong>What is Libre CR?</strong> Ask focused questions about this PR. Use a verb
             for guided investigations (find callers, history, related tests…) or type a
             free-form question below.
           </div>
         ) : null}
-        {turns.map((t) => (
-          <ConversationTurn
-            key={t.id}
-            turn={t}
-            onToggleCollapse={onToggleCollapse}
+        {messages.map((m) => (
+          <MessageView
+            key={m.key}
+            message={m}
             onSaveAsNote={onSaveAsNote}
             onEditNote={onEditNote}
             onDeleteNote={onDeleteNote}
             onShowPresentation={onShowPresentation}
-            presentationActive={effectsFrom === t.id}
+            presentationActive={effectsFrom === m.key}
           />
         ))}
       </div>
@@ -571,13 +486,15 @@ export function QaPanel(props: QaPanelProps) {
           <button onClick={onAddNote} disabled={!question.trim() || asking}>
             Add note
           </button>
-          <button
-            className="primary"
-            onClick={onAsk}
-            disabled={!question.trim() || asking}
-          >
-            {asking ? "Asking…" : "Ask ▶"}
-          </button>
+          {asking ? (
+            <button className="primary" onClick={() => sessionRef.current?.stop()}>
+              Stop
+            </button>
+          ) : (
+            <button className="primary" onClick={onAsk} disabled={!question.trim()}>
+              Ask ▶
+            </button>
+          )}
         </div>
       </div>
       <div className="libre-cr-footer">

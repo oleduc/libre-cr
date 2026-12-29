@@ -3,10 +3,13 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use libre_cr_common::ws_frames::{ServerFrame, UsageTally};
+use libre_cr_common::chat::{tool_preview, ChatMessage};
+use libre_cr_common::ws_frames::ServerFrame;
 use tokio::sync::Mutex;
 
+use crate::chat::tool_status;
 use crate::error::Result;
+use crate::tools::ToolOutcome;
 
 #[async_trait]
 pub trait FrameSink: Send + Sync {
@@ -28,26 +31,34 @@ pub trait FrameSink: Send + Sync {
         .await
     }
 
-    async fn tool_result(
-        &self,
-        call_id: &str,
-        result_preview: serde_json::Value,
-        truncated_from: Option<u64>,
-    ) -> Result<()> {
-        self.send(ServerFrame::ToolResult {
-            call_id: call_id.to_string(),
-            result_preview,
-            truncated_from,
+    async fn message_start(&self, user_message_id: &str, message_id: &str) -> Result<()> {
+        self.send(ServerFrame::MessageStart {
+            user_message_id: user_message_id.to_string(),
+            message_id: message_id.to_string(),
         })
         .await
     }
 
-    async fn done(&self, turn_id: &str, usage: UsageTally) -> Result<()> {
-        self.send(ServerFrame::Done {
-            turn_id: turn_id.to_string(),
-            usage,
+    async fn tool_result(
+        &self,
+        call_id: &str,
+        outcome: &ToolOutcome,
+        truncated_from: Option<u64>,
+    ) -> Result<()> {
+        let (preview, result_chars) = tool_preview(&outcome.value);
+        self.send(ServerFrame::ToolResult {
+            call_id: call_id.to_string(),
+            status: tool_status(outcome.ok),
+            preview,
+            result_chars,
+            truncated_from,
+            duration_ms: outcome.duration_ms,
         })
         .await
+    }
+
+    async fn message_done(&self, message: ChatMessage) -> Result<()> {
+        self.send(ServerFrame::MessageDone { message }).await
     }
 
     async fn error(&self, message: &str, recoverable: bool) -> Result<()> {

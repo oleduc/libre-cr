@@ -8,25 +8,21 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
-import { ConversationTurn, type ToolTraceLite, type Turn } from "../components/ConversationTurn";
+import { MessageView } from "../components/Message";
+import type { LiveToolPart } from "../utils/chat";
+import { answer, call, text } from "./helpers/messages";
 
 describe("truncation notice", () => {
   afterEach(() => cleanup());
 
-  const turnWith = (thinking: ToolTraceLite[]): Turn => ({
-    kind: "qa",
-    id: "t1",
-    question: "what does this do?",
-    answer: "It does the thing.",
-    thinking,
-  });
+  const answerWith = (calls: LiveToolPart[]) => answer([...calls, text("It does the thing.")]);
 
   it("tells the reviewer when a result was shortened, and by how much", () => {
     render(
-      <ConversationTurn
-        turn={turnWith([
-          { call_id: "c1", name: "get_pr_diff", truncatedFrom: 589499 },
-          { call_id: "c2", name: "read_file" },
+      <MessageView
+        message={answerWith([
+          call("get_pr_diff", { truncated_from: 589499 }),
+          call("read_file"),
         ])}
       />,
     );
@@ -38,16 +34,16 @@ describe("truncation notice", () => {
   });
 
   it("stays silent when everything fit", () => {
-    render(<ConversationTurn turn={turnWith([{ call_id: "c1", name: "grep" }])} />);
+    render(<MessageView message={answerWith([call("grep")])} />);
     expect(screen.queryByTestId("truncation-notice")).toBeNull();
   });
 
   it("counts every shortened result", () => {
     render(
-      <ConversationTurn
-        turn={turnWith([
-          { call_id: "c1", name: "get_pr_diff", truncatedFrom: 500000 },
-          { call_id: "c2", name: "grep", truncatedFrom: 31259 },
+      <MessageView
+        message={answerWith([
+          call("get_pr_diff", { truncated_from: 500000 }),
+          call("grep", { truncated_from: 31259 }),
         ])}
       />,
     );

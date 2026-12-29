@@ -157,11 +157,7 @@ async fn config_ui_serves_html() {
         "max_tool_result_chars",
         "max_turn_tool_chars",
         "max_tool_turns",
-        "max_history_messages",
-        "replay_full_turns",
-        "replay_max_full_turns",
-        "replay_result_chars",
-        "replay_turn_chars",
+        "max_history_chars",
     ] {
         assert!(body.contains(cap), "page must expose the {cap} input");
     }
@@ -454,7 +450,7 @@ async fn config_limits_round_trip_and_reject_out_of_range() {
     // Exactly 0.2: a rounding artefact shows up in the config page's form.
     assert_eq!(before["provider"]["temperature"], 0.2);
     assert_eq!(before["limits"]["max_tool_result_chars"], 20_000);
-    assert_eq!(before["limits"]["replay_turn_chars"], 40_000);
+    assert_eq!(before["limits"]["max_history_chars"], 200_000);
 
     // A partial patch leaves the caps it does not mention alone.
     let resp = c
@@ -480,7 +476,7 @@ async fn config_limits_round_trip_and_reject_out_of_range() {
     assert_eq!(after["limits"]["max_tool_result_chars"], 50_000);
     assert_eq!(after["provider"]["temperature"], 0.7);
     assert_eq!(
-        after["limits"]["replay_turn_chars"], 40_000,
+        after["limits"]["max_history_chars"], 200_000,
         "an unmentioned cap must survive the patch"
     );
 
@@ -630,20 +626,33 @@ async fn session_turns_carry_the_presentation_calls_they_made() {
         .json()
         .await
         .unwrap();
-    let turn = detail["turns"]
+    let answer = detail["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["turn_id"] == "t_p1")
+        .find(|m| m["id"] == "t_p1")
         .unwrap();
-    let calls = turn["presentation"].as_array().unwrap();
-    assert_eq!(calls.len(), 2, "only the successful presentation calls");
-    assert_eq!(calls[0]["tool"], "highlight_lines");
-    assert_eq!(calls[0]["input"]["file"], "a.rs");
+    let calls: Vec<_> = answer["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["type"] == "tool")
+        .collect();
+    let names: Vec<_> = calls.iter().map(|c| c["name"].as_str().unwrap()).collect();
     assert_eq!(
-        calls[1]["tool"], "scroll_to",
-        "in the order they were applied"
+        names,
+        [
+            "get_pr_diff",
+            "highlight_lines",
+            "highlight_lines",
+            "scroll_to"
+        ],
+        "in the order they ran"
     );
+    assert_eq!(calls[1]["input"]["file"], "a.rs");
+    // The panel must be able to tell which calls painted something.
+    assert_eq!(calls[1]["status"], "ok");
+    assert_eq!(calls[2]["status"], "error");
 }
 
 /// Caps can be sized from a model's context window — computed by the daemon,

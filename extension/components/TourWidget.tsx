@@ -2,7 +2,7 @@
 // the reviewer. Shows the step's title (the highlight label) and the model's
 // explanation (`detail`) so the diff can be followed without the transcript.
 
-import type { PresentationStep } from "../utils/presentation";
+import type { PresentationStep } from "../utils/chat";
 
 import { Markdown } from "./Markdown";
 

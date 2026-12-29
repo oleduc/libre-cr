@@ -142,7 +142,6 @@ function buildToml(codeBin: string, scriptBlock = ""): string {
     "",
     "[limits]",
     "max_tool_turns = 25",
-    "max_history_messages = 30",
     "session_idle_evict_days = 90",
     "",
     "[mock]",

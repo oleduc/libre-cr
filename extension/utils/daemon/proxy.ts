@@ -4,7 +4,7 @@
 // CSP. GitHub's `connect-src` does not include 127.0.0.1, so direct calls
 // die before leaving the browser ("Failed to fetch"). The background service
 // worker is bound to neither, so the content script hands it the request.
-// `DaemonClient` and `AskSession` take these via `fetch` / `wsFactory`.
+// `DaemonClient` and `ChatSession` take these via `fetch` / `wsFactory`.
 
 import type { WSLike } from "./ws";
 
@@ -158,7 +158,7 @@ class ProxyWebSocket implements WSLike {
   }
 }
 
-/** `wsFactory` for `AskSession`: the real socket lives in the background worker. */
+/** `wsFactory` for `ChatSession`: the real socket lives in the background worker. */
 export function daemonWsFactory(): ((url: string) => WSLike) | undefined {
   const rt = runtime();
   return rt ? (url) => new ProxyWebSocket(rt, url) : undefined;

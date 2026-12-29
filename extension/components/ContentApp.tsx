@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { type Message, fromHistory } from "../utils/chat";
 import { DaemonClient, DaemonError } from "../utils/daemon/client";
+import { protocolProblem } from "../utils/daemon/protocol";
 import { daemonFetch } from "../utils/daemon/proxy";
 import { getDaemonAuth } from "../utils/daemon/storage";
 import { type ScrapeOutput, fetchComments, fetchPage, scrapePr } from "../utils/github/scrape";
@@ -10,9 +12,7 @@ import type { Selection } from "../utils/selection";
 import { PANEL_STYLES } from "./styles";
 import { QaPanel } from "./QaPanel";
 import { SelectionLayer } from "./SelectionLayer";
-import type { SessionTurnRow } from "../utils/daemon/frames";
-import { selectionLabel } from "../utils/selection";
-import type { Turn } from "./ConversationTurn";
+import { Shell, TitleBar } from "./Shell";
 
 /** Whether two selections name the same thing, so re-emitting one is not a
  *  state change. Compared by value: the watcher builds a fresh object each
@@ -22,49 +22,6 @@ function sameSelection(a: Selection | null, b: Selection | null): boolean {
   if (!a || !b) return false;
   return JSON.stringify(a) === JSON.stringify(b);
 }
-
-/** Rebuild the panel conversation from the daemon's stored turns. */
-export function turnsFromSession(rows: SessionTurnRow[]): Turn[] {
-  const out: Turn[] = [];
-  for (const r of rows) {
-    if (r.kind === "note") {
-      out.push({
-        kind: "note",
-        id: r.turn_id,
-        noteId: r.turn_id,
-        content: r.user_content ?? "",
-        severity: r.severity,
-      });
-      continue;
-    }
-    let sel: string | undefined;
-    if (r.selection && typeof r.selection === "object") {
-      try {
-        sel = selectionLabel(r.selection as Selection);
-      } catch {
-        sel = undefined;
-      }
-    }
-    out.push({
-      kind: "qa",
-      id: r.turn_id,
-      daemonTurnId: r.turn_id,
-      presentation: r.presentation,
-      question: r.question ?? "",
-      sel,
-      answer: r.answer ?? "",
-      collapsed: true,
-      error:
-        r.status === "cancelled"
-          ? "turn cancelled — no answer"
-          : r.status === "error"
-            ? "turn failed"
-            : undefined,
-    });
-  }
-  return out;
-}
-import { Shell, TitleBar } from "./Shell";
 
 interface AppState {
   status: "loading" | "not_paired" | "preparing" | "ready" | "error";
@@ -93,7 +50,7 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
   // (or something needs attention); a fresh PR stays closed behind the CR
   // button. An explicit user toggle always wins.
   const [open, setOpen] = useState<boolean | null>(null);
-  const [history, setHistory] = useState<Turn[] | null>(null);
+  const [history, setHistory] = useState<Message[] | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [prSlug, setPrSlug] = useState(prUrl);
   /** Set while this page's scrape still lacks the review comments. */
@@ -141,12 +98,18 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
       const loadHistory = async (sessionId: string) => {
         try {
           const detail = await c.getSession(sessionId);
-          if (!isCancelled()) setHistory(turnsFromSession(detail.turns ?? []));
+          if (!isCancelled()) setHistory(fromHistory(detail.messages));
         } catch {
           if (!isCancelled()) setHistory([]);
         }
       };
       try {
+        const problem = protocolProblem(await c.getHealth());
+        if (isCancelled()) return;
+        if (problem) {
+          setState({ status: "error", message: problem, warnings: [] });
+          return;
+        }
         const sess = await c.createOrUpdateSession(prUrl, scrape.data);
         if (isCancelled()) return;
         void loadHistory(sess.session_id);
@@ -324,7 +287,7 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
           <QaPanel
             client={client}
             sessionId={state.sessionId}
-            initialTurns={history ?? undefined}
+            initialMessages={history ?? undefined}
             prSlug={prSlug}
             selection={selection}
             onClearSelection={() => setSelection(null)}

@@ -53,7 +53,7 @@ async fn ws_connect(
     h: &common::Harness,
     sid: &str,
 ) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
-    let ws_url = format!("ws://{}/v1/sessions/{}/ask", h.addr, sid);
+    let ws_url = format!("ws://{}/v1/sessions/{}/chat", h.addr, sid);
     let mut req = ws_url.into_client_request().unwrap();
     req.headers_mut().insert(
         "authorization",
@@ -63,7 +63,7 @@ async fn ws_connect(
     ws
 }
 
-/// Run one ask over the WS and collect the streamed text until `done`.
+/// Send one message over the WS and collect the streamed text until `message_done`.
 async fn ask_and_collect_text(h: &common::Harness, sid: &str, init: serde_json::Value) -> String {
     let mut ws = ws_connect(h, sid).await;
     ws.send(Message::text(init.to_string())).await.unwrap();
@@ -74,7 +74,7 @@ async fn ask_and_collect_text(h: &common::Harness, sid: &str, init: serde_json::
         };
         match serde_json::from_str::<ServerFrame>(&s) {
             Ok(ServerFrame::TextDelta { text: t }) => text.push_str(&t),
-            Ok(ServerFrame::Done { .. }) => break,
+            Ok(ServerFrame::MessageDone { .. }) => break,
             Ok(ServerFrame::Error { message, .. }) => panic!("error frame: {message}"),
             _ => continue,
         }
@@ -104,7 +104,12 @@ async fn config_post_swaps_running_provider() {
         .unwrap();
     assert!(resp.status().is_success(), "status {}", resp.status());
 
-    let text = ask_and_collect_text(&h, &sid, json!({"question": "hi"})).await;
+    let text = ask_and_collect_text(
+        &h,
+        &sid,
+        json!({"type":"message","parts":[{"type":"text","text":"hi"}]}),
+    )
+    .await;
     assert!(
         text.contains("from-new-provider"),
         "expected the rebuilt provider's script, got {text:?}"
@@ -281,7 +286,7 @@ async fn config_post_returns_500_when_persist_fails() {
 #[tokio::test]
 async fn busy_slot_released_after_failed_init_frame() {
     // N4: a handler that errors right after claiming the busy slot (here:
-    // unparseable AskInit) must release it so the next ask succeeds.
+    // unparseable message) must release it so the next one succeeds.
     let h = common::start_server_with_script(text_script("second-ask-works")).await;
     let sid = create_session(&h, 9002).await;
 
@@ -296,7 +301,12 @@ async fn busy_slot_released_after_failed_init_frame() {
     drop(ws);
 
     // Second ask on the same session must not 409 and must complete.
-    let text = ask_and_collect_text(&h, &sid, json!({"question": "again"})).await;
+    let text = ask_and_collect_text(
+        &h,
+        &sid,
+        json!({"type":"message","parts":[{"type":"text","text":"again"}]}),
+    )
+    .await;
     assert!(text.contains("second-ask-works"));
 }
 
@@ -358,10 +368,15 @@ async fn mute_presentations_excludes_presentation_tools() {
     let _ = ask_and_collect_text(
         &h,
         &sid,
-        json!({"question": "muted", "mute_presentations": true}),
+        json!({"type":"message","parts":[{"type":"text","text":"muted"}], "mute_presentations": true}),
     )
     .await;
-    let _ = ask_and_collect_text(&h, &sid, json!({"question": "unmuted"})).await;
+    let _ = ask_and_collect_text(
+        &h,
+        &sid,
+        json!({"type":"message","parts":[{"type":"text","text":"unmuted"}]}),
+    )
+    .await;
 
     let seen = tools_seen.lock().await.clone();
     assert_eq!(seen.len(), 2, "expected two recorded turns");

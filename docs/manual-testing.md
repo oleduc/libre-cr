@@ -204,7 +204,7 @@ way you found it.
 - [ ] Highlights and annotations land on the right rows
 - [ ] On a fresh answer, the tour steps through the effects and scrolls to files below the fold
 - [ ] "Captions off" hides the captions, and "Captions on" brings them back
-- [ ] "Clear all effects", then "Show on diff" on an old answer (click its text to expand it) puts them back
+- [ ] "Clear all effects", then "Show on diff" on an old answer puts them back
 - [ ] A line the assistant highlights and then scrolls to keeps its colour, with the caption on the same line as the code
 - [ ] Muted: a new answer adds no effects
 
@@ -220,7 +220,10 @@ way you found it.
 - [ ] Each of the five verbs answers
 - [ ] Enter sends, Shift-Enter adds a line, the answer streams in
 - [ ] The thinking trace lists the tools. `get_pr_diff` lists the PR's files, **on an open PR and on a merged one**
-- [ ] Older answers collapse, and expand on click
+- [ ] A follow-up that only makes sense with the earlier messages ("and the second one?") is answered, without the assistant reading the same files again
+- [ ] Ask about one line, then about another: the assistant doesn't mix them up, and each message keeps its own code
+- [ ] Stop an answer half way: what was written stays, marked as stopped, also after a reload. "Go on" continues it
+- [ ] With an older daemon, the panel says to update the daemon and creates nothing
 - [ ] Notes: add, edit the text and severity, save an answer as a note, delete
 - [ ] Export: every content and format option copies what it says
 - [ ] Typing in the panel doesn't trigger GitHub's keyboard shortcuts

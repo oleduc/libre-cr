@@ -67,7 +67,7 @@ The content script **cannot** call `127.0.0.1` directly. Under MV3 a content scr
 All daemon traffic from the content script is therefore relayed through the background service worker, which is bound to neither the page origin nor its CSP and has `host_permissions` for `127.0.0.1`:
 
 - HTTP: `DaemonClient` is constructed with `fetch: daemonFetch()` (`utils/daemon/proxy.ts`), which sends `{url, method, headers, body}` via `runtime.sendMessage`; the worker performs the fetch and returns `{status, statusText, headers, body}`, rebuilt into a `Response`.
-- WebSocket: `AskSession` gets `wsFactory: daemonWsFactory()`, a `WSLike` over a `runtime.connect` port; the worker owns the real socket and relays `open` / `message` / `error` / `close` frames. A dropped port surfaces as close code 1006.
+- WebSocket: `ChatSession` gets `wsFactory: daemonWsFactory()`, a `WSLike` over a `runtime.connect` port; the worker owns the real socket and relays `open` / `message` / `error` / `close` frames. A dropped port surfaces as close code 1006.
 - Extension pages (popup, options) keep calling the daemon directly — they run in the extension origin with no page CSP.
 
 The daemon's CORS is `*`; the bearer token is the security boundary. The browser-E2E fixture page sets `connect-src 'self'` so the suite fails if the relay regresses.
@@ -332,8 +332,8 @@ Behavior:
 - **Conversation scrolls.** New turns append at the bottom. Older turns collapse to single-line summaries when a new question lands; click a collapsed summary to expand. Collapse is a *controlled* prop owned by the panel (not seeded once from local component state), so the collapse-older behavior actually re-applies as the conversation grows.
 - **Thinking trace** is collapsed by default. Click expands to show the sequence of tool calls + truncated results. The reviewer should *want* to look at this when they're skeptical.
 - **Notes** look distinct from Q&A turns: gray background, no thinking trace, simple text.
-- **Verbs** are buttons. Clicking one immediately runs the verb against the current selection — no question text required. The result appears as a Q&A turn with the verb's name as the question.
-- **Question box** accepts text. Enter submits. Shift-Enter newlines. Each submission is a new WS connection (per `04-review-daemon.md`).
+- **Verbs** are buttons. Clicking one immediately runs the verb against the current selection — no question text required. It is sent as a message with the verb's name as its text.
+- **Question box** accepts text. Enter submits. Shift-Enter newlines. Each submission is a new WS connection (per `04-review-daemon.md`). While an answer is being written the send button is **Stop**: it ends the answer there and keeps what was written.
 - **Answers render as markdown.** Model output is markdown, and reading it raw
   cost more than it saved. `marked` produces the HTML and an allowlist
   sanitizer walks it before it reaches the DOM — model output must never reach
@@ -353,11 +353,10 @@ Behavior:
   to raise the caps. A shortened answer that looks complete is worse than a
   visible gap — see `10-grounding-and-context.md` § Reporting what was cut.
 - **Conversation restores.** The panel rebuilds prior turns from
-  `GET /v1/sessions/:id` on load — collapsed Q&As with their selection chips,
-  editable notes, and markers for cancelled or failed turns. A session with no
+  `GET /v1/sessions/:id` on load — messages with their selection, answers with
+  their tool calls, editable notes, and markers for stopped or failed answers. A session with no
   history starts *closed* behind the floating CR button; only history or an
-  error opens it unasked. Restored turns keep their daemon ids so a later
-  question can name them in `context_turn_ids`.
+  error opens it unasked.
 - **Keystrokes stay in the panel.** GitHub binds single-key document-level
   hotkeys (`t` focuses its file finder), so the panel stops propagation of key
   events originating inside it. Typing a question must never drive the host
@@ -402,7 +401,7 @@ A small subsystem in the extension that:
 - Tags every applied effect with `(session_id, turn_id, effect_id)` and tracks it in a session-scoped effect registry.
 - Sends back a `presentation_result` frame with `{ ok, result?: { effect_id }, error?, message? }`.
 
-A per-session **🔇 mute** toggle suppresses presentations for the current session. It is not cosmetic: when set, the extension sends `mute_presentations: true` in the WS `AskInit` frame, and the daemon responds by not registering the presentation tools for that turn at all — so the model never emits `presentation_call` frames while muted. As defense in depth the handler also gates locally: any stray `presentation_call` arriving during a muted session is answered with `{ ok: false, error: "presentation_muted" }` rather than executed, so the agent turn still completes. The mute state is persisted per session in `browser.storage.local`.
+A per-session **🔇 mute** toggle suppresses presentations for the current session. It is not cosmetic: when set, the extension sends `mute_presentations: true` in the `message` frame, and the daemon responds by not registering the presentation tools for that turn at all — so the model never emits `presentation_call` frames while muted. As defense in depth the handler also gates locally: any stray `presentation_call` arriving during a muted session is answered with `{ ok: false, error: "presentation_muted" }` rather than executed, so the agent turn still completes. The mute state is persisted per session in `browser.storage.local`.
 
 Effects are cleared on:
 - User clicks "Clear all effects" in the Q&A panel footer.
@@ -474,7 +473,7 @@ Provider/LLM/API-key config is **not** here. That's on the daemon's config UI.
 
 ### Protocol-version check
 
-On session init the extension reads `protocol_version` from `GET /v1/health` and compares it to its own `PROTOCOL_VERSION` constant (mirrored from `libre-cr-common`). A mismatch never blocks anything — minor versions are wire-compatible by spec — it logs a console warning and records `ui.protocol_mismatch` for the Options diagnostics panel. A missing field (an older, pre-versioning daemon) is treated as compatible.
+Before session init the extension reads `protocol_version` from `GET /v1/health` and compares it to its own `PROTOCOL_VERSION` constant (mirrored from `libre-cr-common`). The two are updated separately, so either can be behind. On a mismatch the panel stops there and says which one to update; it does not create or change a session. The mismatch is also recorded in `ui.protocol_mismatch` for the Options diagnostics. A missing field means a daemon from before the field existed, so an older one.
 
 ## Error Surfaces
 

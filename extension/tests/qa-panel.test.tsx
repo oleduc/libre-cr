@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { DaemonClient } from "../utils/daemon/client";
 import { QaPanel } from "../components/QaPanel";
+import { answer, done, text } from "./helpers/messages";
 
 const VERBS = [
   {
@@ -39,10 +40,11 @@ function mockClient(): DaemonClient {
   );
 }
 
-// Fake WS transport: captures the AskInit each ask sends and lets tests
+// Fake WS transport: captures the frames each message sends and lets tests
 // answer with server frames.
 interface FakeWs {
   url: string;
+  readyState: number;
   sent: string[];
   onopen?: () => void;
   onmessage?: (ev: { data: string }) => void;
@@ -56,6 +58,7 @@ vi.mock("../utils/daemon/proxy", () => ({
   daemonWsFactory: () => (url: string) => {
     const ws: FakeWs = {
       url,
+      readyState: 0,
       sent: [],
       send(s: string) {
         this.sent.push(s);
@@ -125,7 +128,7 @@ describe("QaPanel", () => {
   });
 });
 
-describe("QaPanel context turns", () => {
+describe("QaPanel conversation", () => {
   afterEach(() => cleanup());
 
   async function askOnce(text: string): Promise<FakeWs> {
@@ -135,53 +138,74 @@ describe("QaPanel context turns", () => {
     fireEvent.click(screen.getByText(/Ask ▶/));
     await waitFor(() => expect(fakeSockets.length).toBe(before + 1));
     const ws = fakeSockets[fakeSockets.length - 1]!;
+    ws.readyState = 1;
     ws.onopen?.();
     await waitFor(() => expect(ws.sent.length).toBe(1));
     return ws;
   }
 
-  it("sends expanded turns' daemon ids and records the new turn's id", async () => {
-    fakeSockets.length = 0;
-    const client = mockClient();
+  const mount = (props: Partial<Parameters<typeof QaPanel>[0]> = {}) =>
     render(
       <QaPanel
-        client={client}
+        client={mockClient()}
         sessionId="s"
         prSlug="x/y#1"
         selection={null}
         onClearSelection={() => {}}
         onClose={() => {}}
-        initialTurns={[
-          {
-            kind: "qa",
-            id: "t_hist",
-            daemonTurnId: "t_hist",
-            question: "old q",
-            answer: "old a",
-            collapsed: false,
-          },
-        ]}
+        {...props}
       />,
     );
+  const receive = (ws: FakeWs, frame: object) =>
+    act(async () => ws.onmessage?.({ data: JSON.stringify(frame) }));
+
+  it("sends only the new message with its context, and shows the answer under the history", async () => {
+    fakeSockets.length = 0;
+    const selection = { kind: "line" as const, file: "src/a.ts", line: 7 };
+    mount({
+      selection,
+      initialMessages: [answer([text("an earlier answer")], { key: "t_0", id: "t_0" })],
+    });
     await screen.findByText("Explain"); // verbs loaded → panel settled
 
-    // First ask: the restored turn is expanded, so its id goes on the wire.
-    const ws1 = await askOnce("follow up?");
-    const init1 = JSON.parse(ws1.sent[0]!);
-    expect(init1.context_turn_ids).toEqual(["t_hist"]);
-    ws1.onmessage?.({
-      data: JSON.stringify({
-        type: "done",
-        turn_id: "t_new",
-        usage: { input_tokens: 1, output_tokens: 1 },
-      }),
+    const ws = await askOnce("why?");
+    expect(ws.url).toContain("/v1/sessions/s/chat");
+    expect(JSON.parse(ws.sent[0]!)).toEqual({
+      type: "message",
+      parts: [
+        { type: "context", selection },
+        { type: "text", text: "why?" },
+      ],
     });
-    await waitFor(() => expect(screen.getByText(/Ask ▶/)).toBeTruthy());
+    expect(screen.getByTestId("user-message").textContent).toContain("src/a.ts:7");
+    await receive(ws, { type: "text_delta", text: "Beca" });
+    expect(screen.getByText("Beca")).toBeTruthy();
+    await receive(ws, done("Because."));
+    expect(screen.getByText("Because.")).toBeTruthy();
+    expect(screen.getByText("an earlier answer")).toBeTruthy();
+    expect(screen.getByText(/Ask ▶/)).toBeTruthy();
+  });
 
-    // Second ask: the first ask collapsed t_hist; only the fresh turn — now
-    // stamped with the daemon's id from `done` — is expanded.
-    const ws2 = await askOnce("and another?");
-    const init2 = JSON.parse(ws2.sent[0]!);
-    expect(init2.context_turn_ids).toEqual(["t_new"]);
+  it("Stop ends the answer, keeps what it wrote and frees the box", async () => {
+    mount();
+    await screen.findByText("Explain");
+    const ws = await askOnce("explain");
+    await receive(ws, { type: "text_delta", text: "So far" });
+    fireEvent.click(screen.getByText("Stop"));
+    expect(JSON.parse(ws.sent[1]!)).toEqual({ type: "stop" });
+    await receive(ws, done("So far", { status: "stopped" }));
+    expect(screen.getByText("So far")).toBeTruthy();
+    expect(screen.getByText("Stopped")).toBeTruthy();
+    expect(screen.getByText(/Ask ▶/)).toBeTruthy();
+  });
+
+  it("shows a refused message as failed, and a later one still goes out", async () => {
+    mount();
+    await screen.findByText("Explain");
+    const ws = await askOnce("one");
+    await receive(ws, { type: "error", message: "not now", recoverable: false });
+    expect(screen.getByText("not now")).toBeTruthy();
+    await askOnce("two");
+    expect(screen.getAllByTestId("user-message")).toHaveLength(2);
   });
 });

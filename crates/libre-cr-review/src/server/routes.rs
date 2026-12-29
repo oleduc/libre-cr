@@ -22,6 +22,7 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use tower_http::cors::{Any, CorsLayer};
 
+use crate::chat;
 use crate::error::{Error, Result};
 use crate::storage::Severity;
 use crate::verbs::catalog_descriptors;
@@ -46,9 +47,10 @@ fn sanitize_fts_query(raw: &str) -> String {
 }
 
 use super::auth::auth_middleware;
+
 use super::export::{build_export, ExportRequest};
 use super::state::AppState;
-use super::ws::ws_ask_handler;
+use super::ws::ws_chat_handler;
 
 pub struct ListenInfo {
     pub addr: SocketAddr,
@@ -69,7 +71,7 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/v1/sessions", post(create_session).get(list_sessions))
         .route("/v1/sessions/{id}", get(get_session).delete(delete_session))
-        .route("/v1/sessions/{id}/ask", get(ws_ask_handler))
+        .route("/v1/sessions/{id}/chat", get(ws_chat_handler))
         .route("/v1/sessions/{id}/notes", post(create_note))
         .route(
             "/v1/sessions/{id}/notes/{note_id}",
@@ -256,7 +258,6 @@ async fn get_session(
     Path(id): Path<String>,
 ) -> Result<Json<SessionDetailResponse>> {
     let sess = state.store.get_session(&id).await?.ok_or(Error::NotFound)?;
-    let turns = state.store.list_turns(&id).await?;
     let status = state.session_status.get(&id).await;
     let worktree_ready = sess.worktree_path.is_some()
         && status
@@ -265,37 +266,19 @@ async fn get_session(
             .unwrap_or(true);
     let head_sha = sess.head_sha.clone();
     let last_seen_at = sess.last_active_at;
-    // Each turn carries the presentation calls it made, so the panel can put
-    // an answer's highlights back on the diff after the page (or the panel)
-    // was closed. The calls are already stored as tool traces; this is a
-    // projection of them, not a second copy.
-    let mut steps = state
-        .store
-        .presentation_steps_by_turn(&id, crate::tools::presentation::PRESENTATION_TOOL_NAMES)
-        .await?;
-    let turns = turns
-        .into_iter()
-        .map(|t| {
-            let turn_id = t.turn_id.clone();
-            let mut value = serde_json::to_value(t).map_err(Error::from)?;
-            if let Some(calls) = steps.remove(&turn_id) {
-                value["presentation"] = serde_json::Value::Array(
-                    calls
-                        .into_iter()
-                        .map(|(tool, input)| serde_json::json!({ "tool": tool, "input": input }))
-                        .collect(),
-                );
-            }
-            Ok(value)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let turns = state.store.list_turns(&id).await?;
+    let traces = state.store.traces_by_turn(&id).await?;
+    let messages = turns
+        .iter()
+        .flat_map(|t| chat::messages(t, traces.get(&t.turn_id).map_or(&[], Vec::as_slice)))
+        .collect();
     let status = match status {
         Some(s) => Some(serde_json::to_value(s)?),
         None => None,
     };
     Ok(Json(SessionDetailResponse {
         session: SessionSummary::from(sess),
-        turns,
+        messages,
         worktree_ready,
         status,
         head_sha,
@@ -342,7 +325,7 @@ struct CreateNoteBody {
     #[serde(default)]
     severity: Option<String>,
     #[serde(default)]
-    source_turn_id: Option<String>,
+    source_message_id: Option<String>,
 }
 
 async fn create_note(
@@ -362,7 +345,7 @@ async fn create_note(
             &body.content,
             sev,
             body.anchor,
-            body.source_turn_id.as_deref(),
+            body.source_message_id.as_deref(),
         )
         .await?;
     Ok(Json(json!({ "note_id": note_id })))
@@ -392,7 +375,7 @@ async fn search_global(
         .map(|(session_id, pr_url, turn_id, snippet, score)| SearchHit {
             session_id,
             pr_url,
-            turn_id,
+            message_id: turn_id,
             snippet,
             score,
         })
@@ -530,9 +513,6 @@ fn apply_limits_patch(cfg: &mut crate::config::Config, body: &serde_json::Value)
     if let Some(n) = field(patch, "max_tool_turns", 1, 100)? {
         cfg.limits.max_tool_turns = n as u32;
     }
-    if let Some(n) = field(patch, "max_history_messages", 1, 200)? {
-        cfg.limits.max_history_messages = n as u32;
-    }
     if let Some(n) = field(patch, "session_idle_evict_days", 1, 3650)? {
         cfg.limits.session_idle_evict_days = n as u32;
     }
@@ -542,17 +522,8 @@ fn apply_limits_patch(cfg: &mut crate::config::Config, body: &serde_json::Value)
     if let Some(n) = field(patch, "max_turn_tool_chars", 1_000, 4_000_000)? {
         cfg.limits.max_turn_tool_chars = n as usize;
     }
-    if let Some(n) = field(patch, "replay_full_turns", 0, 50)? {
-        cfg.limits.replay_full_turns = n as usize;
-    }
-    if let Some(n) = field(patch, "replay_max_full_turns", 0, 50)? {
-        cfg.limits.replay_max_full_turns = n as usize;
-    }
-    if let Some(n) = field(patch, "replay_result_chars", 0, 1_000_000)? {
-        cfg.limits.replay_result_chars = n as usize;
-    }
-    if let Some(n) = field(patch, "replay_turn_chars", 0, 4_000_000)? {
-        cfg.limits.replay_turn_chars = n as usize;
+    if let Some(n) = field(patch, "max_history_chars", 1_000, 10_000_000)? {
+        cfg.limits.max_history_chars = n as usize;
     }
     Ok(())
 }
@@ -1007,28 +978,8 @@ label.inline { display: flex; align-items: center; gap: 6px; font-weight: normal
       <input id="max_tool_turns" type="number" min="1" max="100" />
     </div>
     <div>
-      <label for="max_history_messages">Max history messages replayed</label>
-      <input id="max_history_messages" type="number" min="1" max="200" />
-    </div>
-  </div>
-  <div class="row">
-    <div>
-      <label for="replay_full_turns">Recent answers replayed with evidence</label>
-      <input id="replay_full_turns" type="number" min="0" max="50" />
-    </div>
-    <div>
-      <label for="replay_max_full_turns">Max answers replayed with evidence</label>
-      <input id="replay_max_full_turns" type="number" min="0" max="50" />
-    </div>
-  </div>
-  <div class="row">
-    <div>
-      <label for="replay_result_chars">Max chars per replayed tool result</label>
-      <input id="replay_result_chars" type="number" min="0" />
-    </div>
-    <div>
-      <label for="replay_turn_chars">Max replayed tool output per answer</label>
-      <input id="replay_turn_chars" type="number" min="0" />
+      <label for="max_history_chars">Max chars of earlier conversation</label>
+      <input id="max_history_chars" type="number" min="1000" />
     </div>
   </div>
 
@@ -1072,9 +1023,7 @@ label.inline { display: flex; align-items: center; gap: 6px; font-weight: normal
   // drift apart, and adding a cap is one entry plus one input.
   var LIMIT_KEYS = [
     "max_tool_result_chars", "max_turn_tool_chars",
-    "max_tool_turns", "max_history_messages",
-    "replay_full_turns", "replay_max_full_turns",
-    "replay_result_chars", "replay_turn_chars",
+    "max_tool_turns", "max_history_chars",
   ];
   function limitsPatch() {
     var out = {};
@@ -1383,7 +1332,7 @@ label.inline { display: flex; align-items: center; gap: 6px; font-weight: normal
     var ctx = selectedContext();
     if (!ctx) return;
     if (!window.confirm(
-      "Replace the four character caps below — and the max tokens per answer — " +
+      "Replace the three character caps below — and the max tokens per answer — " +
       "with values sized to a " + ctx.toLocaleString() + "-token context?\n\n" +
       "This only fills the form — nothing is saved until you press Save."
     )) return;
@@ -1394,7 +1343,7 @@ label.inline { display: flex; align-items: center; gap: 6px; font-weight: normal
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }).then(function (d) {
-      ["max_tool_result_chars", "max_turn_tool_chars", "replay_result_chars", "replay_turn_chars"]
+      ["max_tool_result_chars", "max_turn_tool_chars", "max_history_chars"]
         .forEach(function (k) { document.getElementById(k).value = d[k]; });
       // The answer's headroom comes out of the same window, so it is part of
       // the same sizing rather than a separate decision.

@@ -1,7 +1,8 @@
-// Glue between an `AskSession` and the presentation handlers. The shell
+// Glue between an `ChatSession` and the presentation handlers. The shell
 // instantiates one of these per active session.
 
-import type { AskSession } from "../daemon/ws";
+import type { PresentationStep } from "../chat";
+import type { ChatSession } from "../daemon/ws";
 import { findRow, scrollIntoViewSettled } from "../github/diff";
 import {
   type PresentationContext,
@@ -15,12 +16,6 @@ export interface PresentationEffectRecord {
   effect_id: string;
   tool: string;
   turn_id?: string;
-}
-
-/** One presentation call the model made in the current turn, replayable. */
-export interface PresentationStep {
-  tool: string;
-  input: Record<string, unknown>;
 }
 
 export interface PresentationManager {
@@ -47,7 +42,7 @@ export interface PresentationManager {
   setLabelsVisible(visible: boolean): void;
   highlightsCount: number;
   annotationsCount: number;
-  attach(session: AskSession): () => void;
+  attach(session: ChatSession): () => void;
   clearAll(): void;
   onChange(handler: (m: PresentationManager) => void): () => void;
   detachAll(): void;
@@ -95,7 +90,7 @@ export function createPresentationManager(
   };
 
   const handle = async (
-    session: AskSession,
+    session: ChatSession,
     tool: string,
     call_id: string,
     input: Record<string, unknown>,
@@ -206,7 +201,7 @@ export function createPresentationManager(
     get annotationsCount() {
       return state.annotationsCount;
     },
-    attach(session: AskSession) {
+    attach(session: ChatSession) {
       const off = session.on("presentation_call", (frame) => {
         void handle(session, frame.tool, frame.call_id, frame.input ?? {});
       });

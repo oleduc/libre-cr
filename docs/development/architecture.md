@@ -85,11 +85,12 @@ nothing but wire contracts. Keep it that way.
 
 | Contract | Source of truth | Mirror / consumer |
 |---|---|---|
-| WS frames (`text_delta`, `tool_call`, `presentation_call`, `done`, `error`; `AskInit`, `presentation_result`) | `crates/libre-cr-common/src/ws_frames.rs` | `extension/utils/daemon/frames.ts` (hand-mirrored, runtime-validated by `parseServerFrame`, unknown frames dropped not crashed) |
+| Messages (`ChatMessage`, `MessagePart`) | `crates/libre-cr-common/src/chat.rs` | same `frames.ts`; used by the history and by `message_done` alike |
+| WS frames (`message_start`, `text_delta`, `tool_call`, `tool_result`, `presentation_call`, `message_done`, `error`; `message`, `presentation_result`, `stop`) | `crates/libre-cr-common/src/ws_frames.rs` | `extension/utils/daemon/frames.ts` (hand-mirrored, runtime-validated by `parseServerFrame`, unknown frames dropped not crashed) |
 | HTTP response bodies (`HealthResponse`, `CreateSessionResponse`, `SessionSummary`, `VerbDescriptor`, …) | `crates/libre-cr-common/src/http_api.rs` | same `frames.ts`; route handlers return `Json<T>` of these types |
 | Error vocabulary | `crates/libre-cr-common/src/error.rs` (`ErrorCategory`, `ErrorEnvelope`) | `frames.ts` `ErrorCategory` union; code daemon's `ErrorCode` (`crates/libre-cr-code/src/error.rs`) serializes to the same strings |
 | Selection shapes | `crates/libre-cr-common/src/selection.rs` | `extension/utils/selection.ts` |
-| `PROTOCOL_VERSION` | `crates/libre-cr-common/src/version.rs` (currently `1`) | reported in `GET /v1/health`; checked softly in `extension/utils/daemon/protocol.ts` (console warning + `ui.protocol_mismatch`, never a hard failure) |
+| `PROTOCOL_VERSION` | `crates/libre-cr-common/src/version.rs` (currently `2`) | reported in `GET /v1/health`; checked in `extension/utils/daemon/protocol.ts`. On a mismatch the panel says which side to update and stops |
 | MCP tool result envelope `{ok, error?, message?, …}` | **convention only** — produced by `ensure_ok_envelope` in `crates/libre-cr-code/src/mcp/server.rs`, unwrapped best-effort in `crates/libre-cr-review/src/code_daemon/client.rs` | no shared Rust type exists; callers duck-type `.get("ok")` |
 
 > **Audit status.** The audit's top two erosion risks — untyped `json!` route
@@ -175,7 +176,7 @@ Fixed since the audit (regression here should fail review):
   strings outside `common::ErrorCategory` / `frames.ts`'s union.
 - Both SQLite stores use versioned, transactional, forward-refusing
   migrations. **Don't** sneak schema changes in as `CREATE IF NOT EXISTS`.
-- `PROTOCOL_VERSION` is reported and soft-checked. Bump it on breaking wire
+- `PROTOCOL_VERSION` is reported and checked. Bump it on breaking wire
   changes (see [conventions.md](conventions.md)).
 - Tool dispatch within a turn is parallel (`join_all` in
   `crates/libre-cr-review/src/agent/loop_.rs`); providers hot-swap via

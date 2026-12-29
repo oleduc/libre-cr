@@ -7,25 +7,24 @@ use std::time::Instant;
 use chrono::Utc;
 use futures::StreamExt;
 use libre_cr_common::ws_frames::UsageTally;
-use libre_cr_common::{Selection, Side};
+use libre_cr_common::Selection;
 use uuid::Uuid;
 
+use crate::chat;
 use crate::config::Limits;
 use crate::error::{Error, Result};
 use crate::provider::{ContentBlock, Message, Provider, Role, StreamEvent};
 use crate::storage::{Severity, Store, ToolTrace, Turn, TurnKind, TurnStatus};
 use crate::tools::{ToolCall, ToolOutcome, ToolRouter};
 
+use super::history;
 use super::sink::FrameSink;
 
-/// Inputs to one `ask` turn.
+/// The reviewer's message a turn answers.
 pub struct TurnInput {
-    pub question: String,
+    pub text: String,
     pub selection: Option<Selection>,
-    pub verb: Option<String>,
-    /// Turn ids the client asked to replay at full fidelity (expanded in the
-    /// panel). Ids not belonging to the session are ignored.
-    pub context_turn_ids: Vec<String>,
+    pub action: Option<String>,
 }
 
 /// Context the loop needs from the caller. Built fresh per turn.
@@ -46,6 +45,8 @@ pub struct TurnResult {
     pub turn_id: String,
     pub answer: String,
     pub status: TurnStatus,
+    /// Set when `status` is `Error`.
+    pub error: Option<String>,
     pub usage: UsageTally,
     pub tool_call_count: usize,
     pub wall_ms: u64,
@@ -67,15 +68,16 @@ fn build_system_prompt(
          the time; when a fresh tool result disagrees with something said \
          before, the tool result wins — re-derive from it rather than repeating \
          the earlier claim. Ground every statement about the code in what you \
-         actually read this turn: before describing, naming or proposing changes \
-         to functions, classes or files, read them (get_pr_diff, read_file, \
+         actually read: before describing, naming or proposing changes to \
+         functions, classes or files, read them (get_pr_diff, read_file, \
          grep). Never invent identifiers — if you have not read it, say so \
-         instead of guessing. Tool outputs from earlier turns are replayed \
-         only for the most recent turns; anything older is gone from this \
-         conversation. Before citing an identifier, line number or code \
-         detail first seen in an earlier turn, re-read it — every identifier \
-         and file:line you state must appear verbatim in a tool result you \
-         can currently see.",
+         instead of guessing. Tool results from earlier in this conversation \
+         are still above, so use them instead of asking again; when room runs \
+         short the oldest are shortened or left out, and say so. Every \
+         identifier and file:line you state must appear verbatim in a tool \
+         result you can currently see — if it no longer does, re-read it. \
+         The reviewer may point at different code with each message: a \
+         selection belongs to the message it came with.",
     );
     if let Some(path) = worktree {
         s.push_str(&format!(
@@ -134,65 +136,6 @@ fn build_system_prompt(
     }
 }
 
-fn build_user_message(question: &str, selection: Option<&Selection>) -> Message {
-    let mut text = String::new();
-    if let Some(s) = selection {
-        text.push_str(&format!(
-            "[Selection: {} in {}]\n",
-            match s {
-                Selection::Line { line, .. } => format!("line {line}"),
-                Selection::Range {
-                    start_line,
-                    end_line,
-                    ..
-                } => format!("lines {start_line}-{end_line}"),
-                Selection::Symbol {
-                    identifier, line, ..
-                } => format!("symbol `{identifier}` (line {line})"),
-                Selection::Comment { line, side, .. } => format!(
-                    "review comment on line {line} ({} side)",
-                    match side {
-                        Side::Left => "old",
-                        Side::Right => "new",
-                    }
-                ),
-            },
-            s.file()
-        ));
-        // The exact selected text, so "this line" can never mean another line.
-        // A comment selection quotes the thread instead — the concern itself
-        // is the evidence, and the anchor above says where it points.
-        let snippet = match s {
-            Selection::Line { text, .. }
-            | Selection::Range { text, .. }
-            | Selection::Symbol { text, .. } => text.clone(),
-            Selection::Comment { comments, .. } => Some(
-                comments
-                    .iter()
-                    .map(|c| format!("@{}: {}", c.author, c.body))
-                    .collect::<Vec<_>>()
-                    .join("\n\n"),
-            ),
-        };
-        let label = match s {
-            Selection::Comment { .. } => "The selected review thread is",
-            _ => "The selected text is",
-        };
-        if let Some(snippet) = snippet.filter(|t| !t.trim().is_empty()) {
-            let mut clipped: String = snippet.chars().take(2000).collect();
-            if snippet.chars().count() > 2000 {
-                clipped.push('…');
-            }
-            text.push_str(&format!("{label}:\n```\n{clipped}\n```\n"));
-        }
-    }
-    text.push_str(question);
-    Message {
-        role: Role::User,
-        content: vec![ContentBlock::Text { text }],
-    }
-}
-
 fn make_assistant_message(
     text: String,
     tool_uses: &[(String, String, serde_json::Value)],
@@ -222,49 +165,70 @@ fn make_user_tool_results(blocks: Vec<ContentBlock>) -> Message {
 }
 
 /// What a turn has accumulated so far. Held by `run_turn` rather than by the
-/// loop, so a turn that fails half-way still has its evidence to persist —
-/// previously a failure stored an empty row and the tool calls were lost with
-/// the connection.
+/// loop, so a turn that fails or is stopped half-way still has its evidence.
 #[derive(Default)]
 struct TurnState {
     answer: String,
     traces: Vec<ToolTrace>,
     usage: UsageTally,
-    tool_call_count: usize,
 }
 
-/// Run one turn end-to-end. Streams frames to `sink`, persists the turn,
-/// returns the result. Cancellation is performed by the caller dropping the
-/// returned future.
+/// Run one turn end-to-end: stream frames to `sink`, store the turn, and end
+/// with `message_done`. However it ends — answered, failed, or because `stop`
+/// resolved — what it had so far is kept: the streamed prose, every finished
+/// tool call, and the tokens spent. `Err` means the turn could not be stored.
 pub async fn run_turn(
     ctx: &TurnContext,
     input: TurnInput,
     sink: &dyn FrameSink,
+    stop: impl std::future::Future<Output = ()>,
 ) -> Result<TurnResult> {
     let started = Instant::now();
     let turn_id = format!("t_{}", Uuid::new_v4().simple());
     let mut st = TurnState::default();
-    let out = run_turn_inner(ctx, &input, sink, &turn_id, started, &mut st).await;
-    if let Err(e) = &out {
-        // Persist what the turn did manage: the streamed prose, every tool
-        // call, and the tokens it actually spent. A failed turn used to store
-        // an empty answer, no traces and `usage 0/0`, so the export showed
-        // "(turn failed)" over nothing and the cost was invisible.
-        if let Err(pe) = persist(
-            ctx,
-            &turn_id,
-            &input,
-            &format!("{}\n\n_(turn failed: {e})_", st.answer),
-            TurnStatus::Error,
-            &st.traces,
-            st.usage.clone(),
-        )
-        .await
-        {
-            tracing::warn!(error = %pe, "persist failed turn");
-        }
-    }
-    out
+    let (status, error) = tokio::select! {
+        biased;
+        _ = stop => (TurnStatus::Cancelled, None),
+        r = run_turn_inner(ctx, &input, sink, &turn_id, &mut st) => match r {
+            Ok(()) => (TurnStatus::Ok, None),
+            Err(e) => {
+                tracing::error!(error = %e, session_id = %ctx.session_id, "turn failed");
+                (TurnStatus::Error, Some(e.to_string()))
+            }
+        },
+    };
+    let turn = Turn {
+        turn_id: turn_id.clone(),
+        session_id: ctx.session_id.clone(),
+        ordinal: 0, // assigned by insert_turn_auto_ordinal (I6)
+        kind: TurnKind::Question,
+        status,
+        verb: input.action,
+        question: Some(input.text),
+        selection: input.selection,
+        answer: Some(st.answer),
+        user_content: None,
+        severity: None::<Severity>,
+        usage_in: st.usage.input_tokens as i64,
+        usage_out: st.usage.output_tokens as i64,
+        created_at: Utc::now().timestamp_millis(),
+        source_turn_id: None,
+        error: error.clone(),
+    };
+    ctx.store
+        .insert_turn_auto_ordinal(&turn, &st.traces)
+        .await?;
+    sink.message_done(chat::assistant_message(&turn, &st.traces))
+        .await?;
+    Ok(TurnResult {
+        turn_id,
+        answer: turn.answer.unwrap_or_default(),
+        status,
+        error,
+        usage: st.usage,
+        tool_call_count: st.traces.len(),
+        wall_ms: started.elapsed().as_millis() as u64,
+    })
 }
 
 async fn run_turn_inner(
@@ -272,42 +236,31 @@ async fn run_turn_inner(
     input: &TurnInput,
     sink: &dyn FrameSink,
     turn_id: &str,
-    started: Instant,
     st: &mut TurnState,
-) -> Result<TurnResult> {
+) -> Result<()> {
+    sink.message_start(&chat::user_message_id(turn_id), turn_id)
+        .await?;
+
     let has_presentation = ctx
         .router
-        .tools_for_verb(input.verb.as_deref())
+        .tools_for_verb(input.action.as_deref())
         .iter()
         .any(|t| crate::tools::presentation::PRESENTATION_TOOL_NAMES.contains(&t.name.as_str()));
 
     let base_ref = ctx.router.base_ref();
     let system = build_system_prompt(
         &ctx.global_instructions,
-        input.verb.as_deref(),
+        input.action.as_deref(),
         has_presentation,
         ctx.router.worktree_path(),
         base_ref.as_deref(),
     );
-    let user_msg = build_user_message(&input.question, input.selection.as_ref());
 
-    // Pull recent history: prose for every prior turn, plus the tool results
-    // of the most recent turns verbatim so a follow-up question still has its
-    // evidence in context. Older turns keep a stub naming the tools used, so
-    // the model re-reads instead of reciting from memory.
     let mut messages = vec![system];
-    messages.extend(
-        build_history_messages(
-            &ctx.store,
-            &ctx.session_id,
-            &ctx.limits,
-            &input.context_turn_ids,
-        )
-        .await?,
-    );
-    messages.push(user_msg);
+    messages.extend(history::build(&ctx.store, &ctx.session_id, &ctx.limits).await?);
+    messages.push(history::user_message(&input.text, input.selection.as_ref()));
 
-    let tools = ctx.router.tools_for_verb(input.verb.as_deref());
+    let tools = ctx.router.tools_for_verb(input.action.as_deref());
 
     // Shared across every round of this turn: the per-result cap alone still
     // permits `max_tool_turns` × that cap of tool output in one request.
@@ -320,7 +273,7 @@ async fn run_turn_inner(
     let mut stalled_rounds = 0usize;
 
     for round in 1..=ctx.limits.max_tool_turns as usize {
-        let mut text_buf = String::new();
+        let round_start = st.answer.len();
         let mut tool_uses: Vec<(String, String, serde_json::Value)> = Vec::new();
         let mut stream = ctx.provider.stream(&messages, &tools).await?;
         let mut got_done = false;
@@ -328,8 +281,8 @@ async fn run_turn_inner(
         while let Some(ev) = stream.next().await {
             match ev? {
                 StreamEvent::TextDelta { text } => {
+                    st.answer.push_str(&text);
                     sink.text_delta(&text).await?;
-                    text_buf.push_str(&text);
                 }
                 StreamEvent::ToolUse { id, name, input } => {
                     tool_uses.push((id, name, input));
@@ -347,7 +300,6 @@ async fn run_turn_inner(
                     break;
                 }
                 StreamEvent::Error { message } => {
-                    sink.error(&message, false).await?;
                     return Err(Error::Internal(message));
                 }
             }
@@ -358,16 +310,12 @@ async fn run_turn_inner(
         st.usage = last_usage;
 
         if tool_uses.is_empty() {
-            // Final answer.
-            st.answer.push_str(&text_buf);
-            return finish(ctx, turn_id, input, sink, st, started).await;
+            return Ok(());
         }
 
         // Accumulate into transcript for next provider round.
-        if !text_buf.is_empty() {
-            st.answer.push_str(&text_buf);
-        }
-        let assistant = make_assistant_message(text_buf, &tool_uses);
+        let answer_offset = st.answer.len() as i64;
+        let assistant = make_assistant_message(st.answer[round_start..].to_string(), &tool_uses);
         messages.push(assistant);
 
         // I2: dispatch every tool call of this LLM turn concurrently.
@@ -431,8 +379,6 @@ async fn run_turn_inner(
                 &ctx.limits,
                 &mut tool_chars_spent,
             );
-            sink.tool_result(&id, outcome.value.clone(), truncated_from)
-                .await?;
             st.traces.push(ToolTrace {
                 trace_id: format!("tr_{}", Uuid::new_v4().simple()),
                 turn_id: turn_id.to_string(),
@@ -444,8 +390,11 @@ async fn run_turn_inner(
                 output_json: outcome.value.clone(),
                 duration_ms: outcome.duration_ms,
                 ok: outcome.ok,
+                round: round as i64,
+                answer_offset,
+                truncated_from: truncated_from.map(|n| n as i64),
             });
-            st.tool_call_count += 1;
+            sink.tool_result(&id, &outcome, truncated_from).await?;
             tool_result_blocks.push(ContentBlock::ToolResult {
                 tool_use_id: id,
                 content,
@@ -460,7 +409,7 @@ async fn run_turn_inner(
             tracing::warn!(
                 session_id = %ctx.session_id,
                 round,
-                calls = st.tool_call_count,
+                calls = st.traces.len(),
                 "turn stalled on repeated tool calls; forcing an answer"
             );
             break;
@@ -471,7 +420,7 @@ async fn run_turn_inner(
     // tools: the reviewer still needs an answer, and everything gathered is
     // already in the transcript. Failing here instead threw away 31 tool
     // calls' work and reported only "too many tool turns".
-    force_answer(ctx, sink, &mut messages, turn_id, input, st, started).await
+    force_answer(ctx, sink, &mut messages, st).await
 }
 
 /// Final round with the tools withheld, so the model must answer in prose.
@@ -479,11 +428,8 @@ async fn force_answer(
     ctx: &TurnContext,
     sink: &dyn FrameSink,
     messages: &mut Vec<Message>,
-    turn_id: &str,
-    input: &TurnInput,
     st: &mut TurnState,
-    started: Instant,
-) -> Result<TurnResult> {
+) -> Result<()> {
     messages.push(Message {
         role: Role::User,
         content: vec![ContentBlock::Text {
@@ -491,17 +437,16 @@ async fn force_answer(
                 "The tool budget for this question is spent ({} calls). No more tools are \
                  available. Answer now from what you already gathered, and state plainly what \
                  you could not verify.",
-                st.tool_call_count
+                st.traces.len()
             ),
         }],
     });
-    let mut text = String::new();
     let mut stream = ctx.provider.stream(messages, &[]).await?;
     while let Some(ev) = stream.next().await {
         match ev? {
             StreamEvent::TextDelta { text: t } => {
+                st.answer.push_str(&t);
                 sink.text_delta(&t).await?;
-                text.push_str(&t);
             }
             StreamEvent::Done {
                 input_tokens,
@@ -516,81 +461,18 @@ async fn force_answer(
             }
             StreamEvent::ToolUse { .. } => {}
             StreamEvent::Error { message } => {
-                sink.error(&message, false).await?;
                 return Err(Error::Internal(message));
             }
         }
     }
-    st.answer.push_str(&text);
     let note = format!(
         "\n\n_(Answered without finishing the investigation: this turn's tool budget — {} rounds, \
          {} calls — was spent.)_",
-        ctx.limits.max_tool_turns, st.tool_call_count
+        ctx.limits.max_tool_turns,
+        st.traces.len()
     );
     st.answer.push_str(&note);
-    sink.text_delta(&note).await?;
-    finish(ctx, turn_id, input, sink, st, started).await
-}
-
-/// Persist a completed turn and emit `done`.
-async fn finish(
-    ctx: &TurnContext,
-    turn_id: &str,
-    input: &TurnInput,
-    sink: &dyn FrameSink,
-    st: &mut TurnState,
-    started: Instant,
-) -> Result<TurnResult> {
-    let result = persist(
-        ctx,
-        turn_id,
-        input,
-        &st.answer,
-        TurnStatus::Ok,
-        &st.traces,
-        st.usage.clone(),
-    )
-    .await?;
-    sink.done(turn_id, st.usage.clone()).await?;
-    Ok(TurnResult {
-        turn_id: result,
-        answer: std::mem::take(&mut st.answer),
-        status: TurnStatus::Ok,
-        usage: st.usage.clone(),
-        tool_call_count: st.tool_call_count,
-        wall_ms: started.elapsed().as_millis() as u64,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn persist(
-    ctx: &TurnContext,
-    turn_id: &str,
-    input: &TurnInput,
-    answer: &str,
-    status: TurnStatus,
-    traces: &[ToolTrace],
-    usage: UsageTally,
-) -> Result<String> {
-    let turn = Turn {
-        turn_id: turn_id.to_string(),
-        session_id: ctx.session_id.clone(),
-        ordinal: 0, // assigned by insert_turn_auto_ordinal (I6)
-        kind: TurnKind::Question,
-        status,
-        verb: input.verb.clone(),
-        question: Some(input.question.clone()),
-        selection: input.selection.clone(),
-        answer: Some(answer.to_string()),
-        user_content: None,
-        severity: None::<Severity>,
-        usage_in: usage.input_tokens as i64,
-        usage_out: usage.output_tokens as i64,
-        created_at: Utc::now().timestamp_millis(),
-        source_turn_id: None,
-    };
-    ctx.store.insert_turn_auto_ordinal(&turn, traces).await?;
-    Ok(turn.turn_id)
+    sink.text_delta(&note).await
 }
 
 /// Bound one live tool result: the per-result cap first, then whatever is left
@@ -601,7 +483,11 @@ async fn persist(
 /// point: the answer still goes through, and the note tells the model how to
 /// fetch the rest on its next call — which fixes the overflow instead of
 /// merely surviving it.
-fn clip_tool_result(serialized: &str, limits: &Limits, spent: &mut usize) -> (String, Option<u64>) {
+pub(super) fn clip_tool_result(
+    serialized: &str,
+    limits: &Limits,
+    spent: &mut usize,
+) -> (String, Option<u64>) {
     let total = serialized.chars().count();
     let remaining = limits.max_turn_tool_chars.saturating_sub(*spent);
     let allowance = limits
@@ -633,148 +519,6 @@ fn clip_tool_result(serialized: &str, limits: &Limits, spent: &mut usize) -> (St
 /// always make progress instead of handing the model nothing, and it bounds
 /// the overrun at `max_tool_turns` × this.
 const TOOL_RESULT_FLOOR_CHARS: usize = 2_000;
-
-fn clip(s: &str, max_chars: usize) -> (String, bool) {
-    if s.chars().count() <= max_chars {
-        (s.to_string(), false)
-    } else {
-        (s.chars().take(max_chars).collect(), true)
-    }
-}
-
-/// One-line description of a trace for the stub on older turns.
-fn tool_stub(t: &ToolTrace) -> String {
-    let arg = t
-        .input_json
-        .get("file")
-        .or_else(|| t.input_json.get("pattern"))
-        .or_else(|| t.input_json.get("dir"))
-        .and_then(|v| v.as_str());
-    match arg {
-        Some(a) => format!("{} {a}", t.tool_name),
-        None => t.tool_name.clone(),
-    }
-}
-
-/// History replay: every prior ok question turn contributes its Q/A prose;
-/// the last `limits.replay_full_turns` of them also carry their tool results
-/// verbatim (capped), and older turns carry a one-line stub naming the tools
-/// used, so the model knows those outputs are gone and re-reads instead of
-/// citing from memory.
-async fn build_history_messages(
-    store: &Store,
-    session_id: &str,
-    limits: &Limits,
-    context_turn_ids: &[String],
-) -> Result<Vec<Message>> {
-    let max_history_messages = limits.max_history_messages as usize;
-    let history = store.list_turns(session_id).await?;
-    // Each replayed turn contributes two messages (user + assistant); budget
-    // by messages so the configured limit is what actually reaches the
-    // provider (minus one slot for the current question).
-    let take = max_history_messages.saturating_sub(1) / 2;
-    let turns: Vec<&Turn> = history
-        .iter()
-        .filter(|t| matches!(t.kind, TurnKind::Question) && t.status == TurnStatus::Ok)
-        .collect();
-    let turns = &turns[turns.len().saturating_sub(take)..];
-    // Full fidelity: the recency floor plus any turn the client expanded,
-    // capped at `replay_max_full_turns` (oldest demoted first). Matching against
-    // this session's own turns is also what scopes client-sent ids: a foreign
-    // turn_id matches nothing.
-    let full_from = turns.len().saturating_sub(limits.replay_full_turns);
-    let mut full: Vec<bool> = turns
-        .iter()
-        .enumerate()
-        .map(|(i, t)| i >= full_from || context_turn_ids.iter().any(|id| id == &t.turn_id))
-        .collect();
-    let mut remaining = limits.replay_max_full_turns;
-    for flag in full.iter_mut().rev() {
-        if *flag {
-            if remaining == 0 {
-                *flag = false;
-            } else {
-                remaining -= 1;
-            }
-        }
-    }
-    let mut messages = Vec::new();
-    for (i, turn) in turns.iter().enumerate() {
-        if let Some(q) = &turn.question {
-            messages.push(Message {
-                role: Role::User,
-                content: vec![ContentBlock::Text { text: q.clone() }],
-            });
-        }
-        if let Some(a) = &turn.answer {
-            let mut text = a.clone();
-            let traces = store.list_traces(&turn.turn_id).await?;
-            if !traces.is_empty() {
-                if full[i] {
-                    text.push_str(
-                        "\n\n[Tool results gathered during this turn — reference \
-                         material, not part of the shown answer:]",
-                    );
-                    let mut budget = limits.replay_turn_chars;
-                    for tr in &traces {
-                        let (input, _) = clip(&tr.input_json.to_string(), 300);
-                        if budget == 0 {
-                            text.push_str(&format!(
-                                "\n- {} {input} → [omitted — re-read to cite]",
-                                tr.tool_name
-                            ));
-                            continue;
-                        }
-                        let cap = limits.replay_result_chars.min(budget);
-                        let (out, clipped) = clip(&tr.output_json.to_string(), cap);
-                        budget = budget.saturating_sub(out.chars().count());
-                        text.push_str(&format!(
-                            "\n- {} {input} →\n{out}{}",
-                            tr.tool_name,
-                            if clipped {
-                                "\n…[truncated — re-read to cite the rest]"
-                            } else {
-                                ""
-                            }
-                        ));
-                    }
-                } else {
-                    let names: Vec<String> = traces.iter().map(tool_stub).collect();
-                    text.push_str(&format!(
-                        "\n\n[Tools used this turn: {} — outputs no longer in \
-                         context; re-read before citing specifics.]",
-                        names.join(", ")
-                    ));
-                }
-            }
-            messages.push(Message {
-                role: Role::Assistant,
-                content: vec![ContentBlock::Text { text }],
-            });
-        }
-    }
-    Ok(messages)
-}
-
-/// Persist a turn as `cancelled` (used by the WS handler on disconnect).
-pub async fn persist_cancelled(
-    ctx: &TurnContext,
-    input: &TurnInput,
-    partial_answer: String,
-) -> Result<()> {
-    let turn_id = format!("t_{}", Uuid::new_v4().simple());
-    persist(
-        ctx,
-        &turn_id,
-        input,
-        &partial_answer,
-        TurnStatus::Cancelled,
-        &[],
-        UsageTally::default(),
-    )
-    .await?;
-    Ok(())
-}
 
 #[cfg(test)]
 mod tests {
@@ -851,240 +595,6 @@ mod tests {
         assert!(!second.starts_with(&"z".repeat(2_001)));
     }
 
-    #[tokio::test]
-    async fn history_replay_caps_come_from_config() {
-        let store = Store::open_in_memory().unwrap();
-        let sess = store
-            .upsert_session("https://github.com/a/b/pull/9", serde_json::json!({}))
-            .await
-            .unwrap();
-        let t = Turn {
-            turn_id: "t1".into(),
-            session_id: sess.session_id.clone(),
-            ordinal: 1,
-            kind: TurnKind::Question,
-            status: TurnStatus::Ok,
-            verb: None,
-            question: Some("q".into()),
-            selection: None,
-            answer: Some("a".into()),
-            user_content: None,
-            severity: None,
-            usage_in: 0,
-            usage_out: 0,
-            created_at: 1,
-            source_turn_id: None,
-        };
-        let tr = ToolTrace {
-            trace_id: "tr1".into(),
-            turn_id: "t1".into(),
-            ordinal: 1,
-            tool_name: "read_file".into(),
-            input_json: serde_json::json!({"file": "src/x.py"}),
-            output_json: serde_json::json!({"content": "A".repeat(5_000)}),
-            duration_ms: 1,
-            ok: true,
-        };
-        store.insert_turn(&t, &[tr]).await.unwrap();
-
-        let text = |msgs: Vec<Message>| -> String {
-            msgs.iter()
-                .flat_map(|m| m.content.iter())
-                .map(|b| match b {
-                    ContentBlock::Text { text } => text.clone(),
-                    _ => String::new(),
-                })
-                .collect()
-        };
-
-        // A tight per-result cap truncates the replayed evidence...
-        let tight = Limits {
-            replay_result_chars: 200,
-            ..Limits::default()
-        };
-        let clipped = text(
-            build_history_messages(&store, &sess.session_id, &tight, &[])
-                .await
-                .unwrap(),
-        );
-        assert!(clipped.contains("re-read to cite the rest"));
-
-        // ...and turning the recency floor off stubs it entirely.
-        let none = Limits {
-            replay_full_turns: 0,
-            replay_max_full_turns: 0,
-            ..Limits::default()
-        };
-        let stubbed = text(
-            build_history_messages(&store, &sess.session_id, &none, &[])
-                .await
-                .unwrap(),
-        );
-        assert!(stubbed.contains("re-read before citing"));
-        assert!(!stubbed.contains("AAAA"));
-    }
-
-    #[tokio::test]
-    async fn history_replays_recent_tool_results_and_stubs_older() {
-        let store = Store::open_in_memory().unwrap();
-        let sess = store
-            .upsert_session("https://github.com/a/b/pull/9", serde_json::json!({}))
-            .await
-            .unwrap();
-        for (n, marker) in [(1i64, "OLD_OUTPUT"), (2, "MID_OUTPUT"), (3, "NEW_OUTPUT")] {
-            let turn_id = format!("t{n}");
-            let t = Turn {
-                turn_id: turn_id.clone(),
-                session_id: sess.session_id.clone(),
-                ordinal: n,
-                kind: TurnKind::Question,
-                status: TurnStatus::Ok,
-                verb: None,
-                question: Some(format!("q{n}")),
-                selection: None,
-                answer: Some(format!("a{n}")),
-                user_content: None,
-                severity: None,
-                usage_in: 0,
-                usage_out: 0,
-                created_at: n,
-                source_turn_id: None,
-            };
-            let tr = ToolTrace {
-                trace_id: format!("tr{n}"),
-                turn_id,
-                ordinal: 1,
-                tool_name: "read_file".into(),
-                input_json: serde_json::json!({"file": "src/x.py"}),
-                output_json: serde_json::json!({"content": marker}),
-                duration_ms: 1,
-                ok: true,
-            };
-            store.insert_turn(&t, &[tr]).await.unwrap();
-        }
-        let msgs = build_history_messages(&store, &sess.session_id, &Limits::default(), &[])
-            .await
-            .unwrap();
-        let all: String = msgs
-            .iter()
-            .flat_map(|m| m.content.iter())
-            .map(|b| match b {
-                ContentBlock::Text { text } => text.clone(),
-                _ => String::new(),
-            })
-            .collect();
-        // The two most recent turns carry their tool outputs verbatim.
-        assert!(all.contains("NEW_OUTPUT"));
-        assert!(all.contains("MID_OUTPUT"));
-        // The oldest turn is stubbed: tool + file named, output dropped.
-        assert!(!all.contains("OLD_OUTPUT"));
-        assert!(all.contains("read_file src/x.py"));
-        assert!(all.contains("re-read before citing"));
-    }
-
-    #[tokio::test]
-    async fn context_turn_ids_promote_old_turns_and_ignore_foreign_ids() {
-        let store = Store::open_in_memory().unwrap();
-        let sess = store
-            .upsert_session("https://github.com/a/b/pull/9", serde_json::json!({}))
-            .await
-            .unwrap();
-        for (n, marker) in [(1i64, "OLD_OUTPUT"), (2, "MID_OUTPUT"), (3, "NEW_OUTPUT")] {
-            let turn_id = format!("t{n}");
-            let t = Turn {
-                turn_id: turn_id.clone(),
-                session_id: sess.session_id.clone(),
-                ordinal: n,
-                kind: TurnKind::Question,
-                status: TurnStatus::Ok,
-                verb: None,
-                question: Some(format!("q{n}")),
-                selection: None,
-                answer: Some(format!("a{n}")),
-                user_content: None,
-                severity: None,
-                usage_in: 0,
-                usage_out: 0,
-                created_at: n,
-                source_turn_id: None,
-            };
-            let tr = ToolTrace {
-                trace_id: format!("tr{n}"),
-                turn_id,
-                ordinal: 1,
-                tool_name: "read_file".into(),
-                input_json: serde_json::json!({"file": "src/x.py"}),
-                output_json: serde_json::json!({"content": marker}),
-                duration_ms: 1,
-                ok: true,
-            };
-            store.insert_turn(&t, &[tr]).await.unwrap();
-        }
-        // Expanding turn t1 promotes it to full fidelity; a foreign id is a no-op.
-        let ids = vec!["t1".to_string(), "t_other_session".to_string()];
-        let msgs = build_history_messages(&store, &sess.session_id, &Limits::default(), &ids)
-            .await
-            .unwrap();
-        let all: String = msgs
-            .iter()
-            .flat_map(|m| m.content.iter())
-            .map(|b| match b {
-                ContentBlock::Text { text } => text.clone(),
-                _ => String::new(),
-            })
-            .collect();
-        assert!(all.contains("OLD_OUTPUT"));
-        assert!(all.contains("MID_OUTPUT"));
-        assert!(all.contains("NEW_OUTPUT"));
-    }
-
-    #[test]
-    fn user_message_quotes_the_selected_text() {
-        let sel = libre_cr_common::Selection::Line {
-            file: "src/a.rs".into(),
-            line: 38,
-            text: Some("_CONDITIONAL_CHECK_FAILED = \"ConditionalCheckFailedException\"".into()),
-        };
-        let msg = build_user_message("What is this for?", Some(&sel));
-        let ContentBlock::Text { text } = &msg.content[0] else {
-            panic!("expected text");
-        };
-        assert!(text.contains("[Selection: line 38 in src/a.rs]"));
-        assert!(text.contains("ConditionalCheckFailedException"));
-        assert!(text.contains("What is this for?"));
-    }
-
-    #[test]
-    fn user_message_quotes_the_whole_review_thread() {
-        let sel = libre_cr_common::Selection::Comment {
-            comment_id: "3872880867".into(),
-            file: "src/a.rs".into(),
-            line: 36,
-            side: libre_cr_common::Side::Left,
-            comments: vec![
-                libre_cr_common::ThreadComment {
-                    author: "coderabbitai[bot]".into(),
-                    body: "This retries forever.".into(),
-                },
-                libre_cr_common::ThreadComment {
-                    author: "oleduc".into(),
-                    body: "Intentional — the caller bounds it.".into(),
-                },
-            ],
-        };
-        let msg = build_user_message("Is this concern valid?", Some(&sel));
-        let ContentBlock::Text { text } = &msg.content[0] else {
-            panic!("expected text");
-        };
-        // The old side must say so: resolving line 36 against the new file
-        // would read a different line.
-        assert!(text.contains("[Selection: review comment on line 36 (old side) in src/a.rs]"));
-        // The reply is where the answer usually lives — it must survive.
-        assert!(text.contains("@coderabbitai[bot]: This retries forever."));
-        assert!(text.contains("@oleduc: Intentional — the caller bounds it."));
-        assert!(text.contains("Is this concern valid?"));
-    }
-
     use super::*;
     use crate::agent::RecordingSink;
     use crate::config::ScriptedEvent;
@@ -1146,22 +656,22 @@ mod tests {
         let r = run_turn(
             &ctx,
             TurnInput {
-                question: "hi?".into(),
+                text: "hi?".into(),
                 selection: None,
-                verb: None,
-                context_turn_ids: vec![],
+                action: None,
             },
             &sink,
+            std::future::pending(),
         )
         .await
         .unwrap();
         assert_eq!(r.answer, "hello");
         assert_eq!(r.status, TurnStatus::Ok);
         let frames = sink.snapshot().await;
-        // 1 text_delta + 1 done
-        assert!(frames
-            .iter()
-            .any(|f| matches!(f, libre_cr_common::ws_frames::ServerFrame::Done { .. })));
+        assert!(frames.iter().any(|f| matches!(
+            f,
+            libre_cr_common::ws_frames::ServerFrame::MessageDone { .. }
+        )));
     }
 
     #[tokio::test]
@@ -1202,12 +712,12 @@ mod tests {
         let r = run_turn(
             &ctx,
             TurnInput {
-                question: "where?".into(),
+                text: "where?".into(),
                 selection: None,
-                verb: None,
-                context_turn_ids: vec![],
+                action: None,
             },
             &sink,
+            std::future::pending(),
         )
         .await
         .unwrap();
@@ -1324,12 +834,12 @@ mod tests {
         let r = run_turn(
             &ctx,
             TurnInput {
-                question: "go".into(),
+                text: "go".into(),
                 selection: None,
-                verb: None,
-                context_turn_ids: vec![],
+                action: None,
             },
             &sink,
+            std::future::pending(),
         )
         .await
         .unwrap();
@@ -1377,15 +887,16 @@ mod tests {
         let r = run_turn(
             &ctx,
             TurnInput {
-                question: "why?".into(),
+                text: "why?".into(),
                 selection: None,
-                verb: None,
-                context_turn_ids: vec![],
+                action: None,
             },
             &sink,
+            std::future::pending(),
         )
-        .await;
-        assert!(r.is_err());
+        .await
+        .unwrap();
+        assert_eq!(r.status, TurnStatus::Error);
         let turns = ctx.store.list_turns(&ctx.session_id).await.unwrap();
         let failed = turns
             .iter()
@@ -1396,7 +907,11 @@ mod tests {
             1
         );
         assert_eq!(failed.usage_in, 100);
-        assert!(failed.answer.as_deref().unwrap().contains("turn failed"));
+        assert!(failed
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("provider exploded"));
     }
 
     /// The model repeating one call cannot burn the whole budget, and the
@@ -1427,12 +942,12 @@ mod tests {
         let r = run_turn(
             &ctx,
             TurnInput {
-                question: "loop".into(),
+                text: "loop".into(),
                 selection: None,
-                verb: None,
-                context_turn_ids: vec![],
+                action: None,
             },
             &sink,
+            std::future::pending(),
         )
         .await
         .unwrap();
@@ -1474,12 +989,12 @@ mod tests {
         let r = run_turn(
             &ctx,
             TurnInput {
-                question: "loop".into(),
+                text: "loop".into(),
                 selection: None,
-                verb: None,
-                context_turn_ids: vec![],
+                action: None,
             },
             &sink,
+            std::future::pending(),
         )
         .await
         .unwrap();

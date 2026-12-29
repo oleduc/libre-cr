@@ -1,12 +1,12 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 
 import { createPresentationManager } from "../utils/presentation";
-import type { AskSession } from "../utils/daemon/ws";
+import type { ChatSession } from "../utils/daemon/ws";
 import { diffFile } from "./helpers/diff";
 
 const FIXTURE = diffFile("src/a.ts", { 1: "a", 2: "b" });
 
-/** Minimal AskSession stand-in: lets us push presentation_call frames. */
+/** Minimal ChatSession stand-in: lets us push presentation_call frames. */
 function fakeSession() {
   const handlers: Array<(f: unknown) => void> = [];
   const results: unknown[] = [];
@@ -16,7 +16,7 @@ function fakeSession() {
       return () => {};
     },
     sendPresentationResult: (...args: unknown[]) => results.push(args),
-  } as unknown as AskSession;
+  } as unknown as ChatSession;
   return { session, emit: (f: unknown) => handlers.forEach((h) => h(f)), results };
 }
 

@@ -126,8 +126,8 @@ If a tool needs a `pr_id`, it belongs in the review daemon. If a tool needs only
         • Returns session info to extension (worktree ready)
 
 2. User selects code in diff, clicks a verb or types a question
-   ─→ Extension opens WebSocket: /v1/sessions/<session-id>/ask
-   ─→ Sends: { question, selection, verb? }
+   ─→ Extension opens WebSocket: /v1/sessions/<session-id>/chat
+   ─→ Sends the message: its text, the selection it is about, the action (if a verb)
    ─→ Review daemon:
         • Loads conversation history for this session
         • Resolves verb (if any) to a prompt template
@@ -144,7 +144,7 @@ If a tool needs a `pr_id`, it belongs in the review daemon. If a tool needs only
                   ─ presentation tools→ presentation_call frame on the WS,
                                         extension executes, replies
                 append result to messages
-        • Persist new turn (question, all tool calls, final answer) to SQLite
+        • Persist new turn (message, all tool calls, answer) to SQLite
 
 3. Extension streams the answer into the Q&A panel
    (Streaming surfaces three frame kinds: text_delta, tool_call/result,
@@ -187,8 +187,8 @@ To use the code daemon directly with no review-daemon involvement:
 - CORS: permissive (`*`). The bearer token is the boundary; content-script requests carry the page origin under MV3, so an extension-origin allowlist would block the product.
 - One-shot requests use HTTP POST (init, export, list sessions). Streaming responses (ask) use WebSocket.
 - The WebSocket carries two distinct directions of streaming during a turn:
-  - **Daemon → extension:** `text_delta`, `tool_call`, `tool_result`, `presentation_call`, `done`, `error`.
-  - **Extension → daemon:** initial `{question, selection, verb}` frame, then `presentation_result` frames in response to each `presentation_call`.
+  - **Daemon → extension:** `text_delta`, `tool_call`, `tool_result`, `presentation_call`, `error`, framed by `message_start` and `message_done`.
+  - **Extension → daemon:** the `message`, then a `presentation_result` in response to each `presentation_call`, and `stop` to end the answer early.
 - See `04-review-daemon.md` for the HTTP API surface and `09-presentation-tools.md` for the presentation frame protocol.
 - The daemon also serves a self-contained configuration web page at `GET /config-ui` (static HTML, token passed via `?token=`) and supporting JSON routes the page consumes: `POST /v1/provider/models` (fetch a candidate provider's live model list) and `GET /v1/provider/detected` (report which ambient env-var keys are available). This page is opened by the wrapper's `libre-cr config` and by the extension popup's "Configure daemon" link, not embedded in the extension. CORS is wildcard (`*`) and there is no allowlist: the bearer token is the request boundary, and the origin recorded at pairing is kept for diagnostics only (see the Security bullets above).
 
@@ -202,7 +202,7 @@ To use the code daemon directly with no review-daemon involvement:
 
 The review daemon's HTTP response bodies are defined as `Serialize`/`Deserialize` structs in `libre-cr-common` (`http_api.rs`) — `HealthResponse`, `CreateSessionResponse`, `SessionSummary`, `PairIssueResponse`, `PairRedeemResponse`, `SearchResponse`, `ExportResponse`, `ModelsResponse`, `DetectedCredentials`, `VerbDescriptor`, and friends. The Rust side is the source of truth; the extension's `frames.ts` mirrors these shapes. Field renames are breaking changes. This replaces the earlier pattern of building responses from ad-hoc `json!` literals, which had let the Rust and TS shapes drift independently.
 
-The shared crate also defines `PROTOCOL_VERSION` (currently `1`). The daemon reports it in `GET /v1/health` (`protocol_version`); the extension carries a matching constant and does a soft version check on each session init (a mismatch logs a warning and is surfaced in the Options diagnostics, but never blocks).
+The shared crate also defines `PROTOCOL_VERSION` (currently `2`). The daemon reports it in `GET /v1/health` (`protocol_version`); the extension carries a matching constant and checks it before each session init: on a mismatch the panel says which side to update and goes no further.
 
 ### Review daemon ↔ external MCP client: MCP over stdio or SSE
 

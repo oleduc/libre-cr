@@ -240,7 +240,7 @@ Future: auto-update opt-in flag in config.
 | Same | Same | Normal |
 | Newer extension, older daemon | Older daemon doesn't recognize a new HTTP route | Extension feature-detects via `GET /v1/health`'s version; degrades or prompts to update |
 | Older extension, newer daemon | Daemon supports old routes (semver: minor versions stay back-compatible) | Normal |
-| Major mismatch | Extension refuses to pair, shows update prompt | |
+| Different `protocol_version` | Any | The panel says which side to update and creates no session; pairing still works |
 
 We publish a compatibility matrix in the docs and try not to break wire compatibility between minor versions.
 
