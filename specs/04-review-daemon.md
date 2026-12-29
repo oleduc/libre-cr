@@ -30,7 +30,7 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 - **`POST /v1/sessions`**
   Body: `{ pr_url: string, pr_data: ScrapedPRData }`
   Creates or updates a session for this PR. The extension calls this on PR page load with everything it could scrape. Response includes the session id and worktree readiness state.
-  Returns: `{ session_id, worktree_ready: bool, repo_local_path: string | null, pending_action: string | null, pr_diff_changed: bool, head_sha: string | null }`. `pending_action` is `"worktree_pending"` while the worktree is being prepared in the background; `pr_diff_changed` is `true` when the incoming `head_sha` differs from the one previously recorded for this PR (drives the "PR diff changed" banner).
+  Returns: `{ session_id, worktree_ready: bool, repo_local_path: string | null, pending_action: string | null, pr_diff_changed: bool, head_sha: string | null }`. `pending_action` is `"worktree_pending"` while the worktree is being prepared in the background, `"worktree_updating"` when it is behind the page, and `"worktree_checking"` when it only has to be checked for this daemon run (§ Worktree freshness); `pr_diff_changed` is `true` when the incoming `head_sha` differs from the one previously recorded for this PR (drives the "PR diff changed" banner).
 
 - **`GET /v1/sessions/:id`**
   Full session state: PR metadata, `messages` (the whole conversation, oldest first; see below), current worktree path.
@@ -611,8 +611,16 @@ When they differ, the session is not ready: `worktree_ready: false` with `pendin
 the panel says the branch is being updated rather than answering from the old
 tree. `prepare_worktree` is idempotent — it re-fetches and resets a diverged
 worktree — so one call both builds and refreshes one, and the scraped SHA is
-passed as `expected_sha` so a session that has not moved costs a local
-`rev-parse` rather than a network round trip.
+passed as `expected_sha` so a session that has not moved does not fetch its PR
+again.
+
+**The base branch can be stale on its own.** A checkout on the right commit is
+still prepared once per daemon run (`pending_action: "worktree_checking"`),
+which refreshes the repository's branches the first time. Without it, a PR that
+was opened before the base was ever refreshed kept the base of the original
+clone for good: a 20-file PR read as 1,959 files, four months of merged work
+included. The panel does not open itself for this wait, since the PR has
+nothing new to announce.
 
 Waiting is the point. `get_pr_diff`, `read_file` and `grep` all read that
 checkout, so answering from a tree known to be behind produces exactly the

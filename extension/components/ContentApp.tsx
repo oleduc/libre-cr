@@ -349,6 +349,13 @@ function SetupStatus({
         </Status>
       );
     case "preparing":
+      if (state.pendingAction === "worktree_checking") {
+        return (
+          <Status icon={<Spinner />} title="Checking the base branch…" live>
+            So the changes read here are this PR's own.
+          </Status>
+        );
+      }
       return state.pendingAction === "worktree_updating" ? (
         <Status icon={<Spinner />} title="Updating the branch…" testId="worktree-updating" live>
           This PR has new commits. Fetching them before answering, so the code read here is the code

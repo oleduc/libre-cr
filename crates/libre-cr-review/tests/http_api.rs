@@ -822,3 +822,72 @@ async fn chatgpt_provider_reports_signed_out_and_offers_sign_in() {
         "the token path is not part of the HTTP config surface"
     );
 }
+
+/// A code daemon that knows every repository and prepares any ref at once.
+struct PreparingDaemon;
+
+#[async_trait::async_trait]
+impl libre_cr_review::tools::code_daemon::CodeDaemonClient for PreparingDaemon {
+    async fn list_tools(
+        &self,
+    ) -> libre_cr_review::error::Result<Vec<libre_cr_review::provider::ToolSchema>> {
+        Ok(vec![])
+    }
+    async fn call(
+        &self,
+        _name: &str,
+        input: serde_json::Value,
+    ) -> libre_cr_review::error::Result<serde_json::Value> {
+        Ok(json!({
+            "ok": true,
+            "repo_id": "github.com/a/b",
+            "worktree_path": "/wt",
+            "head_sha": input["expected_sha"],
+        }))
+    }
+}
+
+/// A checkout on the right commit can still have a base branch as old as the
+/// clone, so the first open of each daemon run prepares it again.
+#[tokio::test]
+async fn a_checkout_from_an_earlier_run_is_prepared_once_more() {
+    let h = common::start_server_with_code_daemon(std::sync::Arc::new(PreparingDaemon)).await;
+    let pr_url = "https://github.com/a/b/pull/7";
+    let pr_data = json!({"owner": "a", "repo": "b", "head_sha": "abc"});
+    let sess = h
+        .store
+        .upsert_session(pr_url, pr_data.clone())
+        .await
+        .unwrap();
+    let id = sess.session_id;
+    let set = h
+        .store
+        .set_worktree(&id, Some("github.com/a/b"), Some("/wt"));
+    set.await.unwrap();
+    h.store.set_worktree_sha(&id, Some("abc")).await.unwrap();
+
+    let c = reqwest::Client::new();
+    let open = || async {
+        let body = json!({"pr_url": pr_url, "pr_data": pr_data});
+        let req = c.post(url(h.addr, "/v1/sessions")).bearer_auth(&h.token);
+        let resp = req.json(&body).send().await.unwrap();
+        resp.json::<serde_json::Value>().await.unwrap()
+    };
+    let first = open().await;
+    assert_eq!(first["worktree_ready"], false);
+    assert_eq!(first["pending_action"], "worktree_checking");
+
+    for _ in 0..100 {
+        let req = c.get(url(h.addr, &format!("/v1/sessions/{id}")));
+        let resp = req.bearer_auth(&h.token).send().await.unwrap();
+        let session: serde_json::Value = resp.json().await.unwrap();
+        if session["worktree_ready"] == true {
+            let second = open().await;
+            assert_eq!(second["worktree_ready"], true);
+            assert_eq!(second["pending_action"], serde_json::Value::Null);
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the checkout never became ready");
+}

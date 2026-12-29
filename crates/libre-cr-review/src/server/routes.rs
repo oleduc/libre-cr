@@ -125,15 +125,16 @@ struct CreateSessionBody {
     pr_data: serde_json::Value,
 }
 
-/// Is the session's checkout usable, and if not, is that because it has fallen
-/// behind rather than never existed?
+/// What the session's checkout waits for: `None` when it is usable, otherwise
+/// the `pending_action` that tells the reviewer which wait it is, because
+/// "cloning a repo" and "catching up to new commits" set different
+/// expectations.
 ///
 /// A worktree that exists but sits on an older commit is **not** ready: the
 /// point of the checkout is that `get_pr_diff`, `read_file` and `grep` read the
 /// code the page is showing. Answering from a tree known to have moved is the
 /// failure the grounding rules exist to prevent, so the session waits for the
-/// fetch — and says which wait it is, because "cloning a repo" and "catching up
-/// to new commits" set different expectations.
+/// fetch.
 ///
 /// The comparison is `worktree_sha` (what the checkout is on) against the
 /// scraped SHA — **not** the scraped SHA against the last one stored. An
@@ -146,18 +147,27 @@ struct CreateSessionBody {
 /// A checkout whose SHA is unknown (prepared before this was recorded, or a
 /// prepare that could not report one) counts as stale: one refresh settles it,
 /// and assuming it is current is how this failed in the first place.
-fn worktree_freshness(
+///
+/// The commit says nothing about the base branch the PR is diffed against, so
+/// a checkout this daemon run has not prepared yet goes through one prepare
+/// even when its commit is right. Found in the field: a base left four months
+/// behind turned a 20-file PR into 1,959 files.
+fn worktree_wait(
     has_worktree: bool,
+    prepared_this_run: bool,
     worktree_sha: Option<&str>,
     page_sha: Option<&str>,
-) -> (bool, bool) {
-    let Some(page_sha) = page_sha else {
-        // Nothing scraped to compare against: leave the checkout alone rather
-        // than re-fetching on every open for a page that states no SHA.
-        return (has_worktree, false);
-    };
-    let stale = has_worktree && worktree_sha != Some(page_sha);
-    (has_worktree && !stale, stale)
+) -> Option<&'static str> {
+    if !has_worktree {
+        Some("worktree_pending")
+    } else if page_sha.is_some() && worktree_sha != page_sha {
+        Some("worktree_updating")
+    } else if !prepared_this_run {
+        Some("worktree_checking")
+    } else {
+        // A page that states no SHA leaves nothing to compare.
+        None
+    }
 }
 
 async fn create_session(
@@ -190,21 +200,26 @@ async fn create_session(
         }
     }
     let cfg = state.config.snapshot().await;
-    let (mut worktree_ready, stale_worktree) = worktree_freshness(
+    let prepared_this_run = state
+        .session_status
+        .get(&sess.session_id)
+        .await
+        .is_some_and(|s| s.state == crate::worktree::WorktreeState::Ready);
+    let mut pending_action = worktree_wait(
         sess.worktree_path.is_some(),
+        prepared_this_run,
         sess.worktree_sha.as_deref(),
         incoming_head_sha.as_deref(),
     );
     let mut repo_local_path = sess.worktree_path.clone();
-    let mut pending_action: Option<&'static str> = None;
-    if !worktree_ready && cfg.mock.code_intel {
+    if pending_action.is_some() && cfg.mock.code_intel {
         // Fake out a worktree so the WS flow can be exercised in Phase 2.
         let fake = format!("/tmp/libre-cr-mock/{}", sess.session_id);
         state
             .store
             .set_worktree(&sess.session_id, Some("mock"), Some(&fake))
             .await?;
-        worktree_ready = true;
+        pending_action = None;
         repo_local_path = Some(fake);
         state
             .session_status
@@ -216,9 +231,9 @@ async fn create_session(
                 ),
             )
             .await;
-    } else if !worktree_ready {
+    } else if pending_action.is_some() {
         // Kick off the real worktree orchestration in the background. Also the
-        // path for a checkout that has fallen behind: `prepare_worktree` is
+        // path for a checkout or a base branch that may have fallen behind: `prepare_worktree` is
         // idempotent, re-fetches, and resets a diverged worktree, so one call
         // both builds and refreshes one.
         let (remote_url, pr_ref) = pr_inputs_from_pr_data(&sess.pr_data, sess.pr_number);
@@ -237,15 +252,10 @@ async fn create_session(
                 expected_sha: incoming_head_sha.clone(),
             },
         );
-        pending_action = Some(if stale_worktree {
-            "worktree_updating"
-        } else {
-            "worktree_pending"
-        });
     }
     Ok(Json(CreateSessionResponse {
         session_id: sess.session_id,
-        worktree_ready,
+        worktree_ready: pending_action.is_none(),
         repo_local_path,
         pending_action: pending_action.map(|s| s.to_string()),
         pr_diff_changed,
@@ -1403,16 +1413,30 @@ mod patch_tests {
     fn a_worktree_behind_the_pr_head_is_not_ready() {
         let (old, new) = (Some("aaa"), Some("bbb"));
         // Never prepared: wait, and it is a first clone.
-        assert_eq!(worktree_freshness(false, None, new), (false, false));
+        let pending = Some("worktree_pending");
+        assert_eq!(worktree_wait(false, false, None, new), pending);
         // Prepared and on the commit the page shows: go.
-        assert_eq!(worktree_freshness(true, new, new), (true, false));
+        assert_eq!(worktree_wait(true, true, new, new), None);
         // Prepared, but on an older commit: wait, and call it an update.
-        assert_eq!(worktree_freshness(true, old, new), (false, true));
+        let updating = Some("worktree_updating");
+        assert_eq!(worktree_wait(true, true, old, new), updating);
+        assert_eq!(worktree_wait(true, false, old, new), updating);
         // Prepared at an unknown commit — an older daemon, or a prepare that
         // could not report one. Refreshed rather than trusted.
-        assert_eq!(worktree_freshness(true, None, new), (false, true));
+        assert_eq!(worktree_wait(true, true, None, new), updating);
         // The page states no SHA: nothing to compare, so nothing to redo.
-        assert_eq!(worktree_freshness(true, old, None), (true, false));
+        assert_eq!(worktree_wait(true, true, old, None), None);
+    }
+
+    /// The right commit says nothing about the base branch, which only a
+    /// prepare refreshes.
+    #[test]
+    fn a_worktree_from_an_earlier_run_is_checked_once() {
+        let sha = Some("aaa");
+        let checking = Some("worktree_checking");
+        assert_eq!(worktree_wait(true, false, sha, sha), checking);
+        assert_eq!(worktree_wait(true, false, sha, None), checking);
+        assert_eq!(worktree_wait(true, true, sha, sha), None);
     }
 
     /// The failure this replaced: the same SHA arriving twice used to read as
@@ -1422,8 +1446,8 @@ mod patch_tests {
         // Page and stored head agree — the old check's "no change" case — but
         // the worktree is still on the previous commit.
         assert_eq!(
-            worktree_freshness(true, Some("old"), Some("new")),
-            (false, true)
+            worktree_wait(true, true, Some("old"), Some("new")),
+            Some("worktree_updating")
         );
     }
 

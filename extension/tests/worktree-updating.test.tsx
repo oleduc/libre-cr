@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+let pendingAction = "worktree_updating";
 
 // A PR whose head moved since the session was created: the daemon answers
 // `worktree_ready: false` with `pending_action: "worktree_updating"`, and the
@@ -18,7 +20,7 @@ vi.mock("../utils/daemon/proxy", () => ({
       return json({
         session_id: "s_1",
         worktree_ready: false,
-        pending_action: "worktree_updating",
+        pending_action: pendingAction,
         pr_diff_changed: true,
         head_sha: "abc",
       });
@@ -32,10 +34,21 @@ import { PROTOCOL_VERSION } from "../utils/daemon/frames";
 import { ContentApp } from "../components/ContentApp";
 
 describe("a worktree behind the PR head", () => {
+  afterEach(() => cleanup());
+
   it("says the branch is updating, not that it is cloning", async () => {
     render(<ContentApp prUrl="https://github.com/o/r/pull/1" />);
     await waitFor(() => expect(screen.getByTestId("worktree-updating")).toBeTruthy());
     expect(screen.getByText(/updating the branch/i)).toBeTruthy();
     expect(screen.queryByText(/first visit to a repo clones it/i)).toBeNull();
+  });
+
+  // The PR has not moved, so there is nothing to announce.
+  it("keeps the panel closed while only the base branch is checked", async () => {
+    pendingAction = "worktree_checking";
+    render(<ContentApp prUrl="https://github.com/o/r/pull/1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /libre cr/i }));
+    expect(await screen.findByText(/checking the base branch/i)).toBeTruthy();
+    expect(screen.queryByText(/new commits/i)).toBeNull();
   });
 });

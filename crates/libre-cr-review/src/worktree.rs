@@ -119,9 +119,8 @@ pub struct PrepareInputs {
     pub remote_url: Option<String>,
     pub pr_ref: String,
     /// The PR head the page is showing, when known. Passed through to
-    /// `prepare_worktree`, which skips the fetch when the checkout is already
-    /// on it — so re-preparing a session that has not moved costs a local
-    /// `rev-parse`, not a network round trip.
+    /// `prepare_worktree`, which does not fetch the PR again when the checkout
+    /// is already on it, and fetches the branches only once per run.
     pub expected_sha: Option<String>,
 }
 
