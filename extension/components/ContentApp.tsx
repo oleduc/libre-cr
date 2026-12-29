@@ -64,7 +64,7 @@ export function turnsFromSession(rows: SessionTurnRow[]): Turn[] {
   }
   return out;
 }
-import { Shell } from "./Shell";
+import { Shell, TitleBar } from "./Shell";
 
 interface AppState {
   status: "loading" | "not_paired" | "preparing" | "ready" | "error";
@@ -259,6 +259,8 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
     if (sel?.kind === "comment") setOpen(true);
   }, []);
 
+  const close = () => setOpen(false);
+
   if (!open) {
     return (
       <>
@@ -284,11 +286,11 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
       <SelectionLayer onSelect={onSelect} />
       <Shell prUrl={prUrl}>
         {state.status === "loading" ? (
-          <div className="libre-cr-titlebar">Libre CR — loading…</div>
+          <TitleBar title="Libre CR — loading…" onClose={close} />
         ) : null}
         {state.status === "not_paired" ? (
           <>
-            <div className="libre-cr-titlebar">Libre CR</div>
+            <TitleBar title="Libre CR" onClose={close} />
             <div className="libre-cr-banner">
               Not paired with a local daemon. Open the extension options to pair.
             </div>
@@ -297,7 +299,7 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
         {state.status === "preparing" ? (
           state.pendingAction === "worktree_updating" ? (
             <>
-              <div className="libre-cr-titlebar">Libre CR — updating the branch…</div>
+              <TitleBar title="Libre CR — updating the branch…" onClose={close} />
               <div className="libre-cr-banner" data-testid="worktree-updating">
                 This PR has new commits. Fetching them before answering, so the code read here is
                 the code the page is showing.
@@ -305,7 +307,7 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
             </>
           ) : (
             <>
-              <div className="libre-cr-titlebar">Libre CR — preparing repo…</div>
+              <TitleBar title="Libre CR — preparing repo…" onClose={close} />
               <div className="libre-cr-banner">
                 Worktree is being prepared. The first visit to a repo clones it, which can take a minute.
               </div>
@@ -314,7 +316,7 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
         ) : null}
         {state.status === "error" ? (
           <>
-            <div className="libre-cr-titlebar">Libre CR — error</div>
+            <TitleBar title="Libre CR — error" onClose={close} />
             <div className="libre-cr-error">{state.message}</div>
           </>
         ) : null}
@@ -326,7 +328,7 @@ export function ContentApp({ prUrl, styleEl, movedHere = false }: ContentAppProp
             prSlug={prSlug}
             selection={selection}
             onClearSelection={() => setSelection(null)}
-            onClose={() => setOpen(false)}
+            onClose={close}
             warnings={state.warnings}
             onRescan={onRescan}
             rescanning={rescanning}

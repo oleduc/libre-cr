@@ -6,6 +6,8 @@ This page walks through a review session from opening the PR to pasting the fini
 
 Navigate to any GitHub pull request. The content script detects the PR page and mounts a floating Libre CR button near the PR header. Clicking it opens the **Q&A panel** — a draggable floating widget. *[screenshot: Q&A panel over a PR diff]*
 
+The **◨** button in the panel's title bar docks it: a full-height column on the right, with GitHub's page taking the rest of the window. Drag the column's left edge to resize it. The choice applies to every PR and is remembered; **❐** makes the panel float again, where you had it on this PR. Closing the panel gives GitHub the full width back. In a window under 1200 px there isn't room for both, so the panel floats until you widen it.
+
 Behind the scenes, the extension scrapes the PR (title, branches, description, diff) and posts it to the review daemon, which finds your local checkout of that repo and silently materializes the PR head into a managed worktree. While that fetch runs, the panel shows "Preparing repo…" — answers that need repo access wait for it. Worktrees are detached (you can't accidentally commit into one) and are evicted least-recently-used past a 5 GiB budget.
 
 ## Select code

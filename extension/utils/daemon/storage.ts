@@ -11,12 +11,19 @@ export interface PanelGeometry {
   height: number;
 }
 
+/** Docked mode. One setting for every PR, unlike the floating geometry. */
+export interface PanelDock {
+  docked: boolean;
+  width: number;
+}
+
 export interface StorageShape {
   "daemon.endpoint"?: string;
   "daemon.token"?: string;
   "daemon.extension_origin"?: string;
   "ui.theme_override"?: "system" | "dark" | "light";
   "ui.panel_position"?: Record<string, PanelGeometry>;
+  "ui.panel_dock"?: PanelDock;
   "ui.last_daemon_error"?: { at: number; message: string };
   "ui.last_daemon_ok_at"?: number;
   /** Soft protocol-version mismatch between daemon and extension. */

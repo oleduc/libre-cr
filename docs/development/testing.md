@@ -28,7 +28,7 @@ cargo test -p libre-cr-e2e --test mcp_consumer grep -- --nocapture   # see daemo
 |---|---|---|---|
 | Unit (74 tests) | `extension/tests/*.test.ts(x)` | vitest + jsdom | components, frame parsing, scrape/diff/detect, presentation handlers, storage |
 | Node E2E (5 tests) | `extension/e2e/daemon-roundtrip.test.ts` | vitest (node env) against a spawned real daemon | the extension's `DaemonClient`/`AskSession` talking to a real `libre-cr-review` over the wire |
-| Browser E2E (7 tests) | `extension/e2e-browser/tests/*.spec.ts` | Playwright + real Chromium with the built extension loaded | content-script attach, pairing UI, Q&A panel, presentation effects — full stack |
+| Browser E2E | `extension/e2e-browser/tests/*.spec.ts` | Playwright + real Chromium with the built extension loaded | content-script attach, pairing UI, Q&A panel, presentation effects — full stack |
 
 ```sh
 cd extension

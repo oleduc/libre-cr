@@ -225,6 +225,13 @@ way you found it.
 - [ ] Export: every content and format option copies what it says
 - [ ] Typing in the panel doesn't trigger GitHub's keyboard shortcuts
 - [ ] Drag and resize the panel; reload: the position and the conversation come back
+- [ ] Dock the panel (◨): GitHub's page gets narrower and nothing is hidden under the panel, on each page above
+- [ ] Docked, scroll halfway down a diff, then drag the panel's left edge: the lines you were reading stay in view
+- [ ] Docked, open GitHub's search, its review menu and its comments panel: none is hidden, and the page doesn't get narrower still
+- [ ] Docked, the tour is centred on GitHub's page
+- [ ] Docked, reload and open another PR: still docked, same width. Closing the panel, or going to the PR list, gives GitHub its full width back
+- [ ] Docked, make the window narrower than 1200 px: the panel floats, and docks again when widened
+- [ ] Undock: the panel is where it was on this PR
 - [ ] "Re-scan page" keeps the conversation
 - [ ] Moving between the PR's tabs without a reload keeps the panel working
 - [ ] Following a link to another PR without a reload moves the panel to that PR: its title says so, and `get_pr_metadata` has the new PR's title and branches
