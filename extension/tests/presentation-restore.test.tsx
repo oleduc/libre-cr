@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 
 import { MessageView } from "../components/Message";
+import { usePresentation } from "../components/use-presentation";
 import { createPresentationManager } from "../utils/presentation";
 import { diffFile } from "./helpers/diff";
 import { answer, call, text } from "./helpers/messages";
@@ -64,6 +65,31 @@ describe("restoring an answer's effects", () => {
     const rows = document.querySelectorAll('[data-libre-cr-tag="highlight"]');
     expect(rows.length).toBe(1);
     expect(rows[0]!.querySelector("td")?.getAttribute("data-line-number")).toBe("2");
+  });
+
+  it("offers the tour of what landed, in order, and steps through it", async () => {
+    document.body.innerHTML = FIXTURE;
+    const { result } = renderHook(() => usePresentation({ muted: false, open: true }));
+    const gone = { tool: "highlight_lines", input: { file: "gone.ts", start_line: 1, end_line: 1 } };
+    await act(async () => void (await result.current.show("a1", [steps[1]!, gone, steps[0]!])));
+
+    // Everything is on the diff, and nothing scrolls before the first click.
+    expect(result.current.effects.highlights).toBe(2);
+    expect(result.current.tour).toEqual({ index: 0, armed: true, steps: [steps[1], steps[0]] });
+
+    await act(async () => result.current.showStep(1));
+    expect(result.current.tour).toMatchObject({ index: 1, armed: false });
+    expect(result.current.effects).toEqual({ highlights: 1, annotations: 0, steps: 2 });
+
+    // Another answer has its own tour, from the start.
+    await act(async () => void (await result.current.show("a2", [steps[0]!])));
+    expect(result.current.tour).toEqual({ index: 0, armed: true, steps: [steps[0]] });
+  });
+
+  it("leaves the diff to an answer that is being written", () => {
+    render(<MessageView message={answered()} />);
+    expect(screen.getByTestId<HTMLButtonElement>("show-presentation").disabled).toBe(true);
+    cleanup();
   });
 
   it("names the one answer whose effects are on the diff", async () => {

@@ -210,7 +210,7 @@ way you found it.
 - [ ] Highlights and annotations land on the right rows
 - [ ] On a fresh answer, the tour steps through the effects and scrolls to files below the fold
 - [ ] "Show captions" in the ⋮ menu hides the captions and brings them back
-- [ ] ✕ on the "N highlights" bar clears them; "On the diff" under an old answer puts them back
+- [ ] ✕ on the "N highlights" bar clears them; "Show on diff" under an old answer puts them back, with their tour, **also after a reload**
 - [ ] A line the assistant highlights and then scrolls to keeps its colour, with the caption on the same line as the code
 - [ ] With "Let answers mark the diff" off, a new answer adds no effects
 

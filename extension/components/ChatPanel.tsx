@@ -250,7 +250,8 @@ export function ChatPanel(props: ChatPanelProps) {
                     onSaveAsNote={onSaveAsNote}
                     onEditNote={onEditNote}
                     onDeleteNote={onDeleteNote}
-                    onShowPresentation={diff.show}
+                    // One answer at a time: the one being written has the diff.
+                    onShowPresentation={chat.answering ? undefined : diff.show}
                     presentationActive={marks > 0 && diff.shownAnswer === m.key}
                   />
                 </MessageScrollerItem>

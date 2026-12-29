@@ -16,7 +16,7 @@ export function usePresentation({ muted, open }: { muted: boolean; open: boolean
   // cannot see which answer they are looking at unless the panel says so.
   const [shownAnswer, setShownAnswer] = useState<string | null>(null);
   const [captions, setCaptions] = useState(true);
-  /** Armed = opened by the assistant's presentation, waiting for the reviewer's
+  /** Armed = opened because an answer marked the diff, waiting for the reviewer's
    *  first click: nothing scrolls until then. */
   const [tour, setTour] = useState<{ index: number; armed: boolean } | null>(null);
   const offeredTour = useRef(false);
@@ -70,10 +70,11 @@ export function usePresentation({ muted, open }: { muted: boolean; open: boolean
     [clear, manager],
   );
 
-  /** Put a past answer's effects back on the diff. Recorded calls, replayed —
-   *  the manager's own steps only ever hold the current answer. */
+  /** Put a past answer's effects back on the diff, and offer their tour. */
   const show = useCallback(
     async (key: string, steps: PresentationStep[]) => {
+      setTour(null);
+      offeredTour.current = false;
       const result = await manager.replaySteps(steps);
       setShownAnswer(result.applied > 0 ? key : null);
       return result;

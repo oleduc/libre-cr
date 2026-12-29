@@ -47,7 +47,7 @@ While the assistant works, a line says what it is doing ("Reading `auth.ts`…")
 While answering, the assistant may highlight diff lines, attach a small annotation, scroll the diff to a cited location, or surface a link — only ever as part of answering *your* question. A bar above the message box counts them ("2 highlights · 1 annotation"):
 
 - **✕** on that bar removes every effect; **Tour** steps through them.
-- Effects also clear when you send the next message or close the panel. **On the diff**, under an answer, puts that answer's effects back.
+- Effects also clear when you send the next message or close the panel. **On the diff**, under an answer, puts that answer's effects back and offers its tour again.
 - The **⋮** menu in the title bar has **Let answers mark the diff**, which turns effects off for this session, and **Show captions**, which hides the labels but keeps the colours.
 
 ## Notes and severities

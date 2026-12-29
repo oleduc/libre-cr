@@ -115,4 +115,29 @@ test.describe("presentation tools", () => {
       }
     });
   }
+
+  test("an answer's tour is back after a reload", async () => {
+    const browser = await launchWithExtension();
+    try {
+      await injectAuth(browser, daemon);
+      await interceptGithub(browser.context);
+      const page = await browser.context.newPage();
+      await page.goto(DIFF_PAGES.changes);
+      const panel = page.locator("#libre-cr-root");
+      await panel.getByTestId("launcher").click();
+      await panel.getByLabel("Message").fill("highlight 10..11 please");
+      await panel.getByLabel("Send").click();
+      await expect(panel.getByTestId("tour-start")).toBeVisible();
+      await expect(panel.getByTestId("show-presentation")).toBeVisible();
+
+      await page.reload();
+      await panel.getByTestId("show-presentation").click();
+      await expect(panel.getByTestId("start-tour")).toHaveText("Tour (1)");
+      await panel.getByTestId("tour-start").click();
+      await expect(panel.getByTestId("tour-count")).toHaveText("1 / 1");
+      await expect(panel.getByTestId("tour")).toContainText("watch this");
+    } finally {
+      await browser.context.close();
+    }
+  });
 });

@@ -20,13 +20,15 @@ export interface PresentationEffectRecord {
 
 export interface PresentationManager {
   effects: PresentationEffectRecord[];
-  /** Successful presentation calls of the current turn, in order. */
+  /** The steps of the tour: the successful presentation calls of the answer
+   *  that has the diff, in order. */
   steps: PresentationStep[];
   /** Re-apply steps 0..=index from a clean page (all steps when omitted). */
   replayTo(index?: number): Promise<void>;
   /**
    * Put a *recorded* answer's effects back on the diff — the steps come from
-   * the session rather than from this turn's live calls.
+   * the session rather than from this turn's live calls. Those that land
+   * become the steps of the tour.
    *
    * Clears first: two answers' highlights on one diff cannot be told apart.
    * Reports how many landed, because the diff may have moved since (a file
@@ -179,16 +181,16 @@ export function createPresentationManager(
     async replaySteps(steps: PresentationStep[]) {
       clearPresentation(ctx, "all");
       state.effects.length = 0;
-      let applied = 0;
+      state.steps.length = 0;
       for (const step of steps) {
         const outcome = await dispatchPresentationCall(ctx, step.tool, step.input);
         if (outcome.ok) {
-          applied += 1;
+          state.steps.push(step);
           state.effects.push({ effect_id: outcome.effect_id, tool: step.tool });
         }
       }
       fire();
-      return { applied, total: steps.length };
+      return { applied: state.steps.length, total: steps.length };
     },
 
     resetSteps() {

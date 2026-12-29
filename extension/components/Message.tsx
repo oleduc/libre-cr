@@ -159,7 +159,7 @@ function Answer({
               <ShowOnDiff
                 count={steps.length}
                 active={presentationActive}
-                onShow={() => onShowPresentation?.(message.key, steps)}
+                onShow={onShowPresentation && (() => onShowPresentation(message.key, steps))}
               />
             ) : null}
           </div>
@@ -227,12 +227,13 @@ function ShowOnDiff({
 }: {
   count: number;
   active: boolean;
-  onShow: () => Promise<{ applied: number; total: number }> | void;
+  /** Absent while another answer has the diff. */
+  onShow?: () => Promise<{ applied: number; total: number }> | void;
 }) {
   const [showing, setShowing] = useState(false);
   const [result, setResult] = useState<{ landed: boolean; text: string } | null>(null);
   const show = () => {
-    const replay = onShow();
+    const replay = onShow?.();
     if (!replay) return;
     setShowing(true);
     void replay
@@ -255,7 +256,7 @@ function ShowOnDiff({
         variant="ghost"
         size="sm"
         data-testid="show-presentation"
-        disabled={showing}
+        disabled={showing || !onShow}
         className={active ? "text-link" : undefined}
         onClick={show}
       >
