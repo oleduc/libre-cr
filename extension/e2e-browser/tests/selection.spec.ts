@@ -17,9 +17,9 @@ for (const [layout, url] of Object.entries(DIFF_PAGES))
       await interceptGithub(browser.context);
       const page = await browser.context.newPage();
       await page.goto(url);
-      await page.locator("#libre-cr-root .libre-cr-reopen").click();
-      const chip = page.locator("#libre-cr-root .libre-cr-selection");
-      await expect(chip).toBeVisible();
+      await page.locator("#libre-cr-root").getByTestId("launcher").click();
+      const chip = page.locator("#libre-cr-root").getByTestId("selection");
+      await expect(page.locator("#libre-cr-root").getByTestId("verbs")).toBeVisible();
 
       const cmdClick = async (x: number, y: number) => {
         await page.keyboard.down("Meta");

@@ -33,12 +33,7 @@ import { ContentApp } from "../components/ContentApp";
 
 describe("a worktree behind the PR head", () => {
   it("says the branch is updating, not that it is cloning", async () => {
-    render(
-      <ContentApp
-        prUrl="https://github.com/o/r/pull/1"
-        styleEl={document.createElement("style")}
-      />,
-    );
+    render(<ContentApp prUrl="https://github.com/o/r/pull/1" />);
     await waitFor(() => expect(screen.getByTestId("worktree-updating")).toBeTruthy());
     expect(screen.getByText(/updating the branch/i)).toBeTruthy();
     expect(screen.queryByText(/first visit to a repo clones it/i)).toBeNull();

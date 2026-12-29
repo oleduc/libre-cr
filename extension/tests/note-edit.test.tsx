@@ -1,24 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import { MessageView, severityGlyph } from "../components/Message";
+import { MessageView } from "../components/Message";
 import { note } from "./helpers/messages";
 
 describe("MessageView note rendering + edit", () => {
   afterEach(() => cleanup());
 
-  it("renders a severity glyph beside the note", () => {
+  it("says how severe the note is", () => {
     render(
       <MessageView
         message={note("looks fine", "warning", "n1")}
       />,
     );
     expect(screen.getByLabelText(/severity warning/)).toBeTruthy();
-  });
-
-  it("severityGlyph maps to a stable icon set", () => {
-    expect(severityGlyph("info")).toBeTruthy();
-    expect(severityGlyph("critical")).toBeTruthy();
   });
 
   it("clicking Edit opens an inline editor and Save invokes onEditNote", async () => {

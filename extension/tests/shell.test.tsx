@@ -19,7 +19,7 @@ const PR = "https://github.com/x/y/pull/1";
 function renderShell() {
   return render(
     <Shell prUrl={PR}>
-      <div className="libre-cr-titlebar">drag me</div>
+      <TitleBar onClose={() => {}} />
       <div>body</div>
     </Shell>,
   );
@@ -32,7 +32,7 @@ describe("Shell — geometry persistence and drag (I13)", () => {
   it("applies the persisted height (not just top/left/width)", async () => {
     await setPanelPosition(PR, { x: 10, y: 20, width: 300, height: 444 });
     const { container } = renderShell();
-    const shell = container.querySelector<HTMLElement>(".libre-cr-shell")!;
+    const shell = container.querySelector<HTMLElement>('[data-testid="panel"]')!;
     await waitFor(() => {
       expect(shell.style.top).toBe("20px");
       expect(shell.style.left).toBe("10px");
@@ -43,8 +43,8 @@ describe("Shell — geometry persistence and drag (I13)", () => {
 
   it("clamps a drag past the viewport edge on mouseup and persists the clamped position", async () => {
     const { container } = renderShell();
-    const titlebar = container.querySelector<HTMLElement>(".libre-cr-titlebar")!;
-    const shell = container.querySelector<HTMLElement>(".libre-cr-shell")!;
+    const titlebar = container.querySelector<HTMLElement>('[data-testid="title-bar"]')!;
+    const shell = container.querySelector<HTMLElement>('[data-testid="panel"]')!;
 
     fireEvent.mouseDown(titlebar, { clientX: 5, clientY: 5 });
     // Drag way off-screen (jsdom viewport is 1024x768).
@@ -64,7 +64,7 @@ describe("Shell — geometry persistence and drag (I13)", () => {
   it("removes window listeners when unmounted mid-drag", () => {
     const removeSpy = vi.spyOn(window, "removeEventListener");
     const { container, unmount } = renderShell();
-    const titlebar = container.querySelector<HTMLElement>(".libre-cr-titlebar")!;
+    const titlebar = container.querySelector<HTMLElement>('[data-testid="title-bar"]')!;
 
     fireEvent.mouseDown(titlebar, { clientX: 5, clientY: 5 });
     fireEvent.mouseMove(window, { clientX: 50, clientY: 50 });
@@ -90,12 +90,12 @@ describe("Shell — docked", () => {
   const renderDockable = () => {
     const r = render(
       <Shell prUrl={PR}>
-        <TitleBar title="Libre CR" onClose={() => {}} />
+        <TitleBar title="x/y#1" onClose={() => {}} />
       </Shell>,
     );
     return {
       ...r,
-      shell: r.container.querySelector<HTMLElement>(".libre-cr-shell")!,
+      shell: r.container.querySelector<HTMLElement>('[data-testid="panel"]')!,
       button: r.getByTestId("toggle-dock") as HTMLButtonElement,
     };
   };
@@ -123,7 +123,7 @@ describe("Shell — docked", () => {
     expect(await getKey("ui.panel_dock")).toEqual({ docked: true, width: 420 });
 
     // The title bar doesn't move a docked panel.
-    fireEvent.mouseDown(shell.querySelector(".libre-cr-titlebar")!, { clientX: 5, clientY: 5 });
+    fireEvent.mouseDown(shell.querySelector('[data-testid="title-bar"]')!, { clientX: 5, clientY: 5 });
     fireEvent.mouseMove(window, { clientX: 100, clientY: 100 });
     fireEvent.mouseUp(window);
     expect(await getPanelPosition(PR)).toEqual(saved);

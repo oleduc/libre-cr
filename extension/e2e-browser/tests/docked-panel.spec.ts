@@ -10,7 +10,7 @@ const WINDOW = 1600;
 
 /** Where the page's content ends and where the panel starts. */
 async function edges(page: Page) {
-  const panel = await page.locator("#libre-cr-root .libre-cr-shell").boundingBox();
+  const panel = await page.locator("#libre-cr-root").getByTestId("panel").boundingBox();
   const right = await page.evaluate(() => document.body.getBoundingClientRect().right);
   return { page: Math.round(right), panel: Math.round(panel!.x), width: Math.round(panel!.width) };
 }
@@ -29,13 +29,13 @@ test("the docked panel shares the window with the page, on every PR", async () =
     const bodyRight = () => page.evaluate(() => document.body.getBoundingClientRect().right);
     const fullWidth = await bodyRight();
 
-    await root.locator(".libre-cr-reopen").click();
+    await root.getByTestId("launcher").click();
     await expect(root.getByTestId("verbs")).toBeVisible();
     expect(await bodyRight()).toBe(fullWidth); // floating: over the page
 
     await root.getByTestId("toggle-dock").click();
     expect(await bodyRight()).toBe(fullWidth - 420);
-    const docked = (await root.locator(".libre-cr-shell").boundingBox())!;
+    const docked = (await root.getByTestId("panel").boundingBox())!;
     expect(docked).toMatchObject({ y: 0, height: 900, width: 420 });
     expect((await edges(page)).page).toBeLessThanOrEqual(docked.x);
 
@@ -67,28 +67,28 @@ test("the docked panel shares the window with the page, on every PR", async () =
     await page.evaluate(() => document.getElementById("dialog-open")!.remove());
 
     // Closing gives the page its width back.
-    await root.getByRole("button", { name: "close" }).click();
+    await root.getByTestId("close-panel").click();
     expect(await bodyRight()).toBe(fullWidth);
 
     // Another PR, after a reload: docked, at the same width.
     await page.goto(OVERVIEW_URL);
     const overviewWidth = await bodyRight();
-    await root.locator(".libre-cr-reopen").click();
-    await expect(root.locator(".libre-cr-shell.docked")).toBeVisible();
+    await root.getByTestId("launcher").click();
+    await expect(root.locator('[data-testid="panel"][data-docked="true"]')).toBeVisible();
     expect((await edges(page)).width).toBe(520);
     expect(await bodyRight()).toBe(overviewWidth - 520);
 
     // Too narrow for both: the panel floats, all of it in view, and docks again
     // once there is room.
     await page.setViewportSize({ width: 1100, height: 900 });
-    await expect(root.locator(".libre-cr-shell.docked")).toHaveCount(0);
+    await expect(root.locator('[data-testid="panel"][data-docked="true"]')).toHaveCount(0);
     await expect(root.getByTestId("toggle-dock")).toBeDisabled();
     expect(await bodyRight()).toBe(overviewWidth - (WINDOW - 1100));
     const floating = await edges(page);
     expect(floating.panel).toBeGreaterThanOrEqual(0);
     expect(floating.panel + floating.width).toBeLessThanOrEqual(1100);
     await page.setViewportSize({ width: WINDOW, height: 900 });
-    await expect(root.locator(".libre-cr-shell.docked")).toBeVisible();
+    await expect(root.locator('[data-testid="panel"][data-docked="true"]')).toBeVisible();
     expect(await bodyRight()).toBe(overviewWidth - 520);
   } finally {
     try {
@@ -110,7 +110,7 @@ test("docking keeps the line being read in place", async () => {
     await page.setViewportSize({ width: WINDOW, height: 900 });
     await page.goto(DIFF_PAGES.changes);
     const root = page.locator("#libre-cr-root");
-    await root.locator(".libre-cr-reopen").click();
+    await root.getByTestId("launcher").click();
     await expect(root.getByTestId("verbs")).toBeVisible();
 
     // Text that wraps differently at each width, above the line being read.
@@ -180,10 +180,10 @@ test("the tour is centred on the page, not under the docked panel", async () => 
     await page.setViewportSize({ width: 1320, height: 900 });
     await page.goto(DIFF_PAGES.changes);
     const root = page.locator("#libre-cr-root");
-    await root.locator(".libre-cr-reopen").click();
+    await root.getByTestId("launcher").click();
     await root.getByTestId("toggle-dock").click();
     await root.locator("textarea").fill("highlight something");
-    await root.getByRole("button", { name: "Ask" }).click();
+    await root.getByLabel("Send").click();
 
     const tour = (await root.getByTestId("tour").boundingBox())!;
     const { panel } = await edges(page);

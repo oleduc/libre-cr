@@ -81,7 +81,7 @@ clear_presentation(scope?: "all" | "highlights" | "annotations")
 
 The agent clears its own previously-placed presentation effects. Useful when explaining a sequence: highlight A, talk about A, clear, highlight B, etc.
 
-Note: the user can also clear at any time via a button in the Q&A panel; this tool is for the agent to be a tidy citizen of the diff.
+Note: the user can also clear at any time via a button in the panel; this tool is for the agent to be a tidy citizen of the diff.
 
 ## Protocol
 
@@ -203,7 +203,7 @@ Two roles in the extension:
 
 1. **Presentation handler.** Listens for `presentation_call` frames on the active WS. Looks up the tool name in a registry, validates the input shape, executes via the handler functions in `utils/presentation/handlers.ts`, replies with `presentation_result`.
 
-2. **Effect bookkeeping.** Tracks every effect by `effect_id` and tool (per-turn keying is intended, not built — see § Result envelope). Renders the Q&A panel's "X effects applied · [Clear]" footer. Implements the auto-clear logic on new-question / panel-close / nav.
+2. **Effect bookkeeping.** Tracks every effect by `effect_id` and tool (per-turn keying is intended, not built — see § Result envelope). Renders the panel's "X effects applied · [Clear]" footer. Implements the auto-clear logic on new-question / panel-close / nav.
 
 The highlight/annotate/scroll implementations descend from the POC's UI-controller code, rewritten rather than kept verbatim — no `UIController` type survives in the tree. What changed is who calls them: the extension itself, via the presentation handler, in response to daemon frames.
 
@@ -275,15 +275,9 @@ These are *hints*, not enforcement. The LLM still decides. If a verb produces a 
 
 ## User Controls
 
-### In the Q&A panel
+### In the panel
 
-```
-─────────────────────────────────────────
- 2 highlights · 1 annotation · [Clear all effects]
-─────────────────────────────────────────
-```
-
-A footer that shows what's currently applied and offers a single Clear button.
+A bar above the message box that shows what's currently applied, with the tour and one clear button.
 
 ### The guided tour
 

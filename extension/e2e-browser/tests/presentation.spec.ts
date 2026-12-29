@@ -1,7 +1,7 @@
 // Drive a presentation effect round-trip: the daemon's mock provider emits
 // a `highlight_lines` tool call, the panel's PresentationManager handles it
 // and tags the matching `<tr>` in the fixture diff with
-// `data-libre-cr-effect-id`. Clicking "Clear all" removes the markers.
+// `data-libre-cr-effect-id`. Clearing them removes the markers.
 
 import { test, expect } from "@playwright/test";
 import { injectAuth } from "../helpers/auth";
@@ -63,7 +63,7 @@ test.describe("presentation tools", () => {
   });
 
   for (const [layout, url] of Object.entries(DIFF_PAGES)) {
-    test(`highlight_lines tags fixture rows; Clear all removes them (${layout})`, async ({}, testInfo) => {
+    test(`highlight_lines tags fixture rows; clearing removes them (${layout})`, async ({}, testInfo) => {
       // The clear-all assertion needs DOM stability; bump the test budget.
       testInfo.setTimeout(45_000);
       const browser = await launchWithExtension();
@@ -73,44 +73,11 @@ test.describe("presentation tools", () => {
 
         const page = await browser.context.newPage();
         await page.goto(url);
-        const host = page.locator("#libre-cr-root");
-        await expect(host).toHaveCount(1, { timeout: 5_000 });
-        // Fresh sessions start closed behind the CR button; open the panel.
-        await host.evaluate((el) => {
-          (el as HTMLElement).shadowRoot
-            ?.querySelector<HTMLButtonElement>(".libre-cr-reopen")
-            ?.click();
-        });
-
-        // Wait for ready.
-        await expect
-          .poll(
-            async () =>
-              host.evaluate((el) => {
-                const sr = (el as HTMLElement).shadowRoot;
-                return !!sr?.querySelector('[data-testid="verbs"]');
-              }),
-            { timeout: 10_000 },
-          )
-          .toBe(true);
-
-        // Ask anything — the mock script ignores the input and fires its
-        // pre-baked highlight_lines tool call.
-        await host.evaluate((el) => {
-          const sr = (el as HTMLElement).shadowRoot;
-          const ta = sr?.querySelector<HTMLTextAreaElement>("textarea");
-          const setter = Object.getOwnPropertyDescriptor(
-            HTMLTextAreaElement.prototype,
-            "value",
-          )?.set;
-          setter?.call(ta, "highlight 10..11 please");
-          ta?.dispatchEvent(new Event("input", { bubbles: true }));
-          const buttons = Array.from(
-            sr?.querySelectorAll<HTMLButtonElement>("button") ?? [],
-          );
-          const ask = buttons.find((b) => b.textContent?.includes("Ask"));
-          ask?.click();
-        });
+        const panel = page.locator("#libre-cr-root");
+        await panel.getByTestId("launcher").click();
+        // The mock ignores the message and fires its `highlight_lines` call.
+        await panel.getByLabel("Message").fill("highlight 10..11 please");
+        await panel.getByLabel("Send").click();
 
         // Effect lands on the real <tr> in the fixture diff. We look at the
         // PAGE document, not the shadow root — `highlight_lines` decorates
@@ -140,28 +107,8 @@ test.describe("presentation tools", () => {
         expect(await shadow()).not.toBe(still);
         await taggedRow.first().evaluate((r) => r.removeAttribute("data-libre-cr-flash"));
 
-        // Footer counter reflects the effect.
-        await expect
-          .poll(
-            async () =>
-              host.evaluate((el) => {
-                const sr = (el as HTMLElement).shadowRoot;
-                return sr?.querySelector(".libre-cr-footer")?.textContent ?? "";
-              }),
-            { timeout: 5_000 },
-          )
-          .toContain("1 highlight");
-
-        // Click "Clear all" in the footer; rows lose their markers.
-        await host.evaluate((el) => {
-          const sr = (el as HTMLElement).shadowRoot;
-          const buttons = Array.from(
-            sr?.querySelectorAll<HTMLButtonElement>(".libre-cr-footer button") ?? [],
-          );
-          const clear = buttons.find((b) => b.textContent?.includes("Clear all effects"));
-          clear?.click();
-        });
-
+        await expect(panel.getByTestId("diff-bar")).toContainText("1 highlight");
+        await panel.getByTestId("clear-effects").click();
         await expect(taggedRow).toHaveCount(0, { timeout: 5_000 });
       } finally {
         await browser.context.close();

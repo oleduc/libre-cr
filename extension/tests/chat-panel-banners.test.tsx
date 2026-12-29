@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { DaemonClient } from "../utils/daemon/client";
-import { QaPanel } from "../components/QaPanel";
+import { ChatPanel } from "../components/ChatPanel";
 
 function mockClientWithVerbs(): DaemonClient {
   const fetchFn = vi.fn().mockImplementation((url: string) => {
@@ -22,13 +22,13 @@ function mockClientWithVerbs(): DaemonClient {
   );
 }
 
-describe("QaPanel — Phase 6 surface", () => {
+describe("ChatPanel — Phase 6 surface", () => {
   afterEach(() => cleanup());
 
-  it("shows the empty-state onboarding tooltip on first paint", async () => {
+  it("says what the panel is for while there is no conversation", async () => {
     const client = mockClientWithVerbs();
     render(
-      <QaPanel
+      <ChatPanel
         client={client}
         sessionId="s"
         prSlug="x/y#1"
@@ -38,13 +38,12 @@ describe("QaPanel — Phase 6 surface", () => {
       />,
     );
     expect(await screen.findByTestId("empty-state")).toBeTruthy();
-    expect(screen.getByTestId("freeform-hint")).toBeTruthy();
   });
 
   it("renders the diff-changed banner when prDiffChanged is true and dismisses it", async () => {
     const client = mockClientWithVerbs();
     render(
-      <QaPanel
+      <ChatPanel
         client={client}
         sessionId="s_diff"
         prSlug="x/y#1"
@@ -57,16 +56,16 @@ describe("QaPanel — Phase 6 surface", () => {
     );
     const banner = await screen.findByTestId("diff-changed-banner");
     expect(banner.textContent).toMatch(/PR diff changed/);
-    fireEvent.click(screen.getByTestId("diff-changed-dismiss"));
+    fireEvent.click(screen.getByTestId("diff-changed-banner-action"));
     await waitFor(() => {
       expect(screen.queryByTestId("diff-changed-banner")).toBeNull();
     });
   });
 
-  it("opens the export modal from the title-bar button", async () => {
+  it("opens the export dialog from the title-bar button", async () => {
     const client = mockClientWithVerbs();
     render(
-      <QaPanel
+      <ChatPanel
         client={client}
         sessionId="s"
         prSlug="x/y#1"
@@ -76,6 +75,6 @@ describe("QaPanel — Phase 6 surface", () => {
       />,
     );
     fireEvent.click(await screen.findByTestId("open-export"));
-    expect(screen.getByTestId("export-modal")).toBeTruthy();
+    expect(screen.getByTestId("export-dialog")).toBeTruthy();
   });
 });

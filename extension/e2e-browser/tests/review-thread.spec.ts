@@ -34,16 +34,16 @@ const THREADS = [
 for (const { where, url, id, chip } of THREADS) {
   test(`asks about a thread ${where}`, async () => {
     await page.goto(url);
-    await expect(page.locator("#libre-cr-root .libre-cr-reopen")).toBeVisible();
+    await expect(page.locator("#libre-cr-root").getByTestId("launcher")).toBeVisible();
     await page.locator(`#${id} .markdown-body`).hover();
     await page.getByRole("button", { name: "Ask about this" }).click();
-    await expect(page.locator("#libre-cr-root .libre-cr-selection")).toContainText(chip);
+    await expect(page.locator("#libre-cr-root").getByTestId("selection")).toContainText(chip);
   });
 }
 
 test("the assistant gets the PR's review comments on the Overview", async () => {
   await page.goto(OVERVIEW_URL);
-  await page.locator("#libre-cr-root .libre-cr-reopen").click();
+  await page.locator("#libre-cr-root").getByTestId("launcher").click();
   const api = async (path: string) =>
     (await fetch(`${daemon.endpoint}${path}`, { headers: { authorization: `Bearer ${daemon.token}` } })).json();
   await expect

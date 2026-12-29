@@ -14,7 +14,7 @@ this page says so.
 │ (extension/)         │   bearer token, CORS-pinned │ (libre-cr-review)    │
 │  • PR scrape         │◄───────────────────────────►│  • agent loop        │
 │  • selection UI      │   frames: ws_frames.rs ⇄    │  • LLM providers     │
-│  • Q&A panel         │           frames.ts         │  • verbs, sessions   │
+│  • chat panel        │           frames.ts         │  • verbs, sessions   │
 │  • presentation FX   │                             │  • SQLite store      │
 └─────────────────────┘                             └──────────┬──────────┘
                                                                │ MCP (JSON-RPC

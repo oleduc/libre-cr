@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 
 import { DaemonClient } from "../utils/daemon/client";
-import { QaPanel } from "../components/QaPanel";
+import { ChatPanel } from "../components/ChatPanel";
 
 function mockClient(): DaemonClient {
   const fetchFn = vi.fn().mockImplementation((url: string) => {
@@ -22,7 +22,7 @@ function mockClient(): DaemonClient {
   );
 }
 
-describe("QaPanel — presentation cleanup on unmount (C6)", () => {
+describe("ChatPanel — presentation cleanup on unmount (C6)", () => {
   afterEach(() => {
     cleanup();
     document.body.innerHTML = "";
@@ -43,7 +43,7 @@ describe("QaPanel — presentation cleanup on unmount (C6)", () => {
     document.body.appendChild(ann);
 
     const { unmount } = render(
-      <QaPanel
+      <ChatPanel
         client={mockClient()}
         sessionId="s"
         prSlug="x/y#1"

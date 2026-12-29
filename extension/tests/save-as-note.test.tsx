@@ -30,7 +30,7 @@ describe("MessageView save-as-note", () => {
     // Edit content.
     fireEvent.change(textarea, { target: { value: "Pinned: legacy md5 path" } });
     // Confirm.
-    fireEvent.click(screen.getByTestId("save-as-note-confirm"));
+    fireEvent.click(screen.getByTestId("save-note-confirm"));
     await Promise.resolve();
     expect(onSaveAsNote).toHaveBeenCalledWith(
       "t_src_1",

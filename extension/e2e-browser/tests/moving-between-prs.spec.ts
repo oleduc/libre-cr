@@ -17,18 +17,18 @@ test("the panel follows the tab to another PR", async () => {
     const page = await browser.context.newPage();
     await page.goto(DIFF_PAGES.changes); // PR 2
     const panel = page.locator("#libre-cr-root");
-    await panel.locator(".libre-cr-reopen").click();
-    await expect(panel.locator(".libre-cr-titlebar")).toContainText("foo/bar#2");
+    await panel.getByTestId("launcher").click();
+    await expect(panel.getByTestId("title-bar")).toContainText("foo/bar#2");
 
     // Another tab of the same PR: the panel stays as it is.
     await page.evaluate(() => history.pushState(null, "", "/foo/bar/pull/2/commits"));
     await page.waitForTimeout(1500);
-    await expect(panel.locator(".libre-cr-titlebar")).toContainText("foo/bar#2");
+    await expect(panel.getByTestId("title-bar")).toContainText("foo/bar#2");
 
     await page.evaluate((url) => history.pushState(null, "", url), OVERVIEW_URL); // PR 3
-    await expect(panel.locator(".libre-cr-titlebar")).toHaveCount(0);
-    await panel.locator(".libre-cr-reopen").click();
-    await expect(panel.locator(".libre-cr-titlebar")).toContainText("foo/bar#3");
+    await expect(panel.getByTestId("title-bar")).toHaveCount(0);
+    await panel.getByTestId("launcher").click();
+    await expect(panel.getByTestId("title-bar")).toContainText("foo/bar#3");
 
     // PR 3's own facts: only its page has a description.
     const api = async (path: string) =>
@@ -65,8 +65,8 @@ test("the panel shows only while the tab is on a PR", async () => {
 
     // Opening a PR from the list doesn't reload the page.
     await page.evaluate((url) => history.pushState(null, "", url), OVERVIEW_URL);
-    await panel.locator(".libre-cr-reopen").click();
-    await expect(panel.locator(".libre-cr-titlebar")).toContainText("foo/bar#3");
+    await panel.getByTestId("launcher").click();
+    await expect(panel.getByTestId("title-bar")).toContainText("foo/bar#3");
 
     await page.goBack();
     await expect(page).toHaveURL(PR_LIST_URL);

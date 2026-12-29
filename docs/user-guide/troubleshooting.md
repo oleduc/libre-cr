@@ -12,7 +12,7 @@ libre-cr logs -f   # live-tail the review daemon, code daemon, and supervisor lo
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Popup says "unreachable"; panel banner "Daemon offline" | Daemon not running | `libre-cr start` (it runs in the foreground — keep its terminal open, or wrap it in your own service manager) |
+| Popup says "unreachable"; panel says "The daemon does not answer" | Daemon not running | `libre-cr start` (it runs in the foreground — keep its terminal open, or wrap it in your own service manager) |
 | Same, but `libre-cr status` says running | Port changed since pairing — the default config uses an OS-assigned port per start | Re-pair (`libre-cr pair` + options page) with the new endpoint from `~/.config/libre-cr/endpoint`, or set a fixed `server.port` in `review.toml` ([Configuration](configuration.md#server)) |
 | `status` shows "stale PID" | Daemon crashed or machine rebooted | `libre-cr start` clears the stale PID file and relaunches |
 | `start` exits with "crashed N times within 60s" | Review daemon failing at boot (bad config, port conflict) | `libre-cr logs` — look at the last lines of `libre-cr-review.log` |
@@ -28,7 +28,7 @@ libre-cr logs -f   # live-tail the review daemon, code daemon, and supervisor lo
 
 ## Worktree pending forever
 
-The panel sits on "Preparing repo…" or errors out. The code daemon prepares worktrees by running `git fetch` in **your local clone**, using your normal git credentials.
+The panel sits on "Preparing the repo…" or shows an error with a **Try again** button. The code daemon prepares worktrees by running `git fetch` in **your local clone**, using your normal git credentials.
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -39,7 +39,7 @@ The panel sits on "Preparing repo…" or errors out. The code daemon prepares wo
 
 ## Provider errors
 
-Errors during a turn appear inline in the Q&A turn with a Retry button.
+Errors appear in the conversation, in place of the answer. Fix the cause and send the message again.
 
 | Error | Cause | Fix |
 |---|---|---|
@@ -56,7 +56,7 @@ Fix: `libre-cr config`, set kind to `anthropic` or `openai_compat`, fill in mode
 
 ## Selector warnings banner
 
-A soft warning listing GitHub page elements the scraper couldn't fully recognize (GitHub changed its markup). Q&A keeps working off the repo; selection/highlight precision may degrade. Update Libre CR; if it persists on the latest build, please file an issue with the listed selectors.
+A soft warning listing GitHub page elements the scraper couldn't fully recognize (GitHub changed its markup). Answers keep working off the repo; selection/highlight precision may degrade. Update Libre CR; if it persists on the latest build, please file an issue with the listed selectors.
 
 ## Reading logs
 

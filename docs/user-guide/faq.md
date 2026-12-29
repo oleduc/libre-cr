@@ -6,11 +6,11 @@ Only the calls to your configured LLM provider. When you ask a question, the pro
 
 ### Where does my conversation data live?
 
-In a local SQLite database: `~/.local/share/libre-cr-review/state.db` (sessions, Q&A turns, notes, tool traces). Repos and worktrees live under `~/.local/share/libre-cr-code/`. See the [paths table](configuration.md#where-everything-lives). Sessions idle for 90 days are cleaned up (configurable via `limits.session_idle_evict_days`).
+In a local SQLite database: `~/.local/share/libre-cr-review/state.db` (sessions, messages, notes, tool traces). Repos and worktrees live under `~/.local/share/libre-cr-code/`. See the [paths table](configuration.md#where-everything-lives). Sessions idle for 90 days are cleaned up (configurable via `limits.session_idle_evict_days`).
 
 ### Why is there no GitHub login?
 
-By design. PR content is read by scraping the page you already have open, so no GitHub token is ever needed or stored. Posting reviews back is a manual copy-paste from the [export modal](using.md#export); optional OAuth-backed posting is a possible future addition, not part of the current release.
+By design. PR content is read by scraping the page you already have open, so no GitHub token is ever needed or stored. Posting reviews back is a manual copy-paste from the [export window](using.md#export); optional OAuth-backed posting is a possible future addition, not part of the current release.
 
 ### Can I use it without an API key?
 

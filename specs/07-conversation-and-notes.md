@@ -27,10 +27,9 @@ Two paths:
 
 ### 1. Explicit user note
 
-The Q&A panel's input box has two buttons: "Add note" and "Ask ▶".
+The panel's message box has two buttons: "Add note" and send.
 
-- **Ask ▶** does what it says.
-- **Add note** posts the input as a note. No LLM call.
+**Add note** posts the text as a note. No LLM call.
 
 A note can have an attached selection (the user's current selection at the time) and a severity.
 
@@ -52,7 +51,7 @@ A note can have an attached selection (the user's current selection at the time)
                        [Cancel] [Add ▶]
 ```
 
-Notes are visually distinct in the conversation timeline (no thinking trace, gray-and-yellow border, severity icon).
+Notes are visually distinct in the conversation timeline (a bordered card, severity icon and name).
 
 ### 2. Agent-flagged note via `add_note` tool
 
@@ -62,24 +61,17 @@ Phase B does not include a verb that auto-flags issues, but the mechanism is the
 
 ## Editing Notes
 
-Notes are editable. Q&A turns are not.
+Notes are editable. Messages are not.
 
 - Click a note → edit-in-place input.
 - PATCH `/v1/sessions/:id/notes/:note_id` updates `user_content` / `severity`.
 - DELETE removes the note from history (export will not include it).
 
-Q&A turns are immutable history. If a reviewer disagrees with an answer, they can ask a follow-up; they cannot retroactively edit the original turn. This keeps the conversation log honest.
+Messages are immutable history. If a reviewer disagrees with an answer, they can ask a follow-up; they cannot retroactively edit the original. This keeps the conversation log honest.
 
-## Pinning A Turn As A Note
+## Saving An Answer As A Note
 
-Sometimes a Q&A answer itself is something the reviewer wants to surface in the final review. The conversation panel has a "Save as note" action on every assistant turn:
-
-```
-Q: Where is bcryptHash used outside tests?
-A: 1 reference: src/auth/legacy.ts:88. The path is guarded by
-   IS_LEGACY_USERS=true which is set only on a deprecated worker job.
-   [Save as note ▼]
-```
+Sometimes an answer itself is something the reviewer wants to surface in the final review. Every answer has a "Save as note" action.
 
 Clicking "Save as note":
 
@@ -87,29 +79,7 @@ Clicking "Save as note":
 2. Optionally edit the text.
 3. POSTs `/v1/sessions/:id/notes` with the (edited) content and a back-reference to the answer (`source_message_id`).
 
-This creates a new note turn. The original Q&A turn is unchanged. Severity attaches to the note, not the answer.
-
-## Conversation View (Recap from extension spec)
-
-```
-┌──────────────────────────────────────────────────┐
-│ PR #123 — Conversation                            │
-├──────────────────────────────────────────────────┤
-│ [Find callers] Q: bcryptHash usage?               │
-│                A: 4 prod, 2 test references…      │
-│                [▾ thinking · save as note · ⋯]    │
-├──────────────────────────────────────────────────┤
-│ Note  ⚠ Warning  src/auth/legacy.ts:88           │
-│      Legacy path still calls md5. Verify          │
-│      IS_LEGACY_USERS is removed before merge.     │
-│      [Edit · Delete]                              │
-├──────────────────────────────────────────────────┤
-│ Q: any other md5 usages anywhere?                 │
-│ A: One in vendor/legacy-shim.ts. …                │
-└──────────────────────────────────────────────────┘
-```
-
-Notes get distinctive styling (severity icon, persistent header). Q&A turns get a thinking-trace toggle and a "save as note" action.
+This creates a new note. The answer is unchanged. Severity attaches to the note, not the answer.
 
 ## Export
 
@@ -154,12 +124,12 @@ Group order: Critical → Warning → Suggestion → Info. Within each group, no
 ```
 
 The verbose format does **not** nest an investigation under each note. Notes are
-grouped by severity first; every Q&A turn then follows in one trailing
+grouped by severity first; every message then follows in one trailing
 `## Investigation context` section, each as `### Q:` / answer, with the tool
 calls in a `<details><summary>tools</summary>` block. Notes and investigations
 are never interleaved.
 
-The reviewer picks the format in the export modal:
+The reviewer picks the format in the export window:
 
 ```
 Export review draft

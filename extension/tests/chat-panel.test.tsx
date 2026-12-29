@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { DaemonClient } from "../utils/daemon/client";
-import { QaPanel } from "../components/QaPanel";
+import { ChatPanel } from "../components/ChatPanel";
 import { answer, done, text } from "./helpers/messages";
 
 const VERBS = [
@@ -70,12 +70,12 @@ vi.mock("../utils/daemon/proxy", () => ({
   },
 }));
 
-describe("QaPanel", () => {
+describe("ChatPanel", () => {
   afterEach(() => cleanup());
 
   it("keeps captions hidden across renders until they are switched back on", async () => {
     render(
-      <QaPanel
+      <ChatPanel
         client={mockClient()}
         sessionId="s"
         prSlug="o/r#1"
@@ -86,17 +86,18 @@ describe("QaPanel", () => {
     );
     await screen.findByText("Explain");
     const hidden = () => document.documentElement.classList.contains("libre-cr-hide-labels");
-    fireEvent.click(screen.getByText("Captions on"));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "re-render" } });
+    fireEvent.click(screen.getByTestId("open-menu"));
+    fireEvent.click(await screen.findByTestId("toggle-captions"));
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "re-render" } });
     expect(hidden()).toBe(true);
-    fireEvent.click(screen.getByText("Captions off"));
+    fireEvent.click(screen.getByTestId("toggle-captions"));
     expect(hidden()).toBe(false);
   });
 
   it("renders verbs from /v1/verbs and disables ones the selection doesn't satisfy", async () => {
     const client = mockClient();
     render(
-      <QaPanel
+      <ChatPanel
         client={client}
         sessionId="s"
         prSlug="x/y#1"
@@ -115,7 +116,7 @@ describe("QaPanel", () => {
   it("shows selection label when a selection is present", async () => {
     const client = mockClient();
     render(
-      <QaPanel
+      <ChatPanel
         client={client}
         sessionId="s"
         prSlug="x/y#1"
@@ -124,18 +125,18 @@ describe("QaPanel", () => {
         onClose={() => {}}
       />,
     );
-    expect(await screen.findByText(/Selection: src\/a\.ts:7/)).toBeTruthy();
+    expect((await screen.findByTestId("selection")).textContent).toBe("src/a.ts:7");
   });
 });
 
-describe("QaPanel conversation", () => {
+describe("ChatPanel conversation", () => {
   afterEach(() => cleanup());
 
   async function askOnce(text: string): Promise<FakeWs> {
     const before = fakeSockets.length;
-    const box = screen.getByPlaceholderText(/Ask a question/);
+    const box = screen.getByRole("textbox", { name: "Message" });
     fireEvent.change(box, { target: { value: text } });
-    fireEvent.click(screen.getByText(/Ask ▶/));
+    fireEvent.click(screen.getByLabelText("Send"));
     await waitFor(() => expect(fakeSockets.length).toBe(before + 1));
     const ws = fakeSockets[fakeSockets.length - 1]!;
     ws.readyState = 1;
@@ -144,9 +145,9 @@ describe("QaPanel conversation", () => {
     return ws;
   }
 
-  const mount = (props: Partial<Parameters<typeof QaPanel>[0]> = {}) =>
+  const mount = (props: Partial<Parameters<typeof ChatPanel>[0]> = {}) =>
     render(
-      <QaPanel
+      <ChatPanel
         client={mockClient()}
         sessionId="s"
         prSlug="x/y#1"
@@ -179,11 +180,11 @@ describe("QaPanel conversation", () => {
     });
     expect(screen.getByTestId("user-message").textContent).toContain("src/a.ts:7");
     await receive(ws, { type: "text_delta", text: "Beca" });
-    expect(screen.getByText("Beca")).toBeTruthy();
+    expect(await screen.findByText("Beca")).toBeTruthy();
     await receive(ws, done("Because."));
-    expect(screen.getByText("Because.")).toBeTruthy();
+    expect(await screen.findByText("Because.")).toBeTruthy();
     expect(screen.getByText("an earlier answer")).toBeTruthy();
-    expect(screen.getByText(/Ask ▶/)).toBeTruthy();
+    expect(screen.getByLabelText("Send")).toBeTruthy();
   });
 
   it("Stop ends the answer, keeps what it wrote and frees the box", async () => {
@@ -191,12 +192,66 @@ describe("QaPanel conversation", () => {
     await screen.findByText("Explain");
     const ws = await askOnce("explain");
     await receive(ws, { type: "text_delta", text: "So far" });
-    fireEvent.click(screen.getByText("Stop"));
+    fireEvent.click(screen.getByLabelText("Stop"));
     expect(JSON.parse(ws.sent[1]!)).toEqual({ type: "stop" });
     await receive(ws, done("So far", { status: "stopped" }));
-    expect(screen.getByText("So far")).toBeTruthy();
+    expect(await screen.findByText("So far")).toBeTruthy();
     expect(screen.getByText("Stopped")).toBeTruthy();
-    expect(screen.getByText(/Ask ▶/)).toBeTruthy();
+    expect(screen.getByLabelText("Send")).toBeTruthy();
+  });
+
+  it("says what it is waiting for, and sums it up once the answer goes on", async () => {
+    mount();
+    await screen.findByText("Explain");
+    const ws = await askOnce("why?");
+    const working = () => screen.queryByTestId("working")?.textContent;
+    expect(working()).toBe("Thinking…");
+    const input = { file: "src/a.ts" };
+    await receive(ws, { type: "tool_call", call_id: "c1", name: "read_file", input });
+    expect(working()).toBe("Reading a.ts…");
+    const result = { status: "ok", preview: "1: x", result_chars: 4, duration_ms: 1 };
+    await receive(ws, { type: "tool_result", call_id: "c1", ...result });
+    expect(working()).toBe("Read a.ts…");
+    await receive(ws, { type: "tool_call", call_id: "c2", name: "grep", input: { pattern: "x" } });
+    expect(working()).toBe("Searching for x…");
+    await receive(ws, { type: "tool_result", call_id: "c2", ...result });
+    await receive(ws, { type: "text_delta", text: "So" });
+    expect(working()).toBeUndefined();
+    expect(screen.getByText("Used 2 tools")).toBeTruthy();
+  });
+
+  it("lets the next message be written, not sent, while an answer comes in", async () => {
+    mount();
+    await screen.findByText("Explain");
+    const ws = await askOnce("one");
+    const box = screen.getByLabelText("Message") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "two" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getAllByTestId("user-message")).toHaveLength(1);
+    expect(box.value).toBe("two");
+    await receive(ws, done("ok"));
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getAllByTestId("user-message")).toHaveLength(2);
+    expect(box.value).toBe("");
+  });
+
+  it("keeps the conversation, and the answer coming in, while the panel is closed", async () => {
+    const props = {
+      client: mockClient(),
+      sessionId: "s",
+      prSlug: "x/y#1",
+      selection: null,
+      onClearSelection: () => {},
+      onClose: () => {},
+    };
+    const { rerender } = render(<ChatPanel {...props} open />);
+    await screen.findByText("Explain");
+    const ws = await askOnce("one");
+    rerender(<ChatPanel {...props} open={false} />);
+    await receive(ws, done("Because."));
+    rerender(<ChatPanel {...props} open />);
+    expect(screen.getByTestId("user-message").textContent).toBe("one");
+    expect(await screen.findByText("Because.")).toBeTruthy();
   });
 
   it("shows a refused message as failed, and a later one still goes out", async () => {

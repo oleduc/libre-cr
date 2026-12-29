@@ -20,7 +20,7 @@ including Ollama). No telemetry, no account, no GitHub tokens.
  Browser extension          Review daemon              Code daemon
  (GitHub PR pages)   HTTP   (libre-cr-review)    MCP   (libre-cr-code)
  selection UI,      ◄─────► agent loop, LLM     ◄────► repo discovery,
- Q&A panel,          + WS   client, per-PR      stdio  worktrees, search,
+ chat panel,         + WS   client, per-PR      stdio  worktrees, search,
  presentation               conversations              git history
  effects                    (SQLite)                   (also usable standalone
                                                         from any MCP client)

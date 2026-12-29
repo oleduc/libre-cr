@@ -23,7 +23,7 @@ pages explain how the implementation realizes it and where to make changes.
 
 Libre CR is three cooperating components on the user's machine: a **browser
 extension** that scrapes the GitHub PR page, captures selections, and renders
-the Q&A panel; a **review daemon** (`libre-cr-review`) that owns sessions,
+the chat panel; a **review daemon** (`libre-cr-review`) that owns sessions,
 runs the LLM agent loop, and serves the extension over localhost HTTP +
 WebSocket; and a **code daemon** (`libre-cr-code`) that owns local clones and
 worktrees and exposes code-intelligence tools over MCP (stdio). The review

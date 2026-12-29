@@ -48,7 +48,6 @@ const mount = (movedHere?: boolean) =>
   render(
     <ContentApp
       prUrl="https://github.com/o/r/pull/1"
-      styleEl={document.createElement("style")}
       movedHere={movedHere}
     />,
   );

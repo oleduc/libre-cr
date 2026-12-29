@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import { QaPanel } from "../components/QaPanel";
+import { ChatPanel } from "../components/ChatPanel";
 import { DaemonClient } from "../utils/daemon/client";
 
 vi.mock("../utils/daemon/proxy", () => ({
@@ -31,27 +31,28 @@ describe("re-scan", () => {
     onClose: () => {},
   };
 
-  it("offers re-scan from the warning banner and from the footer", () => {
+  it("offers re-scan from the warning banner and from the menu", async () => {
     const onRescan = vi.fn();
     render(
-      <QaPanel
+      <ChatPanel
         {...base}
         warnings={["missing base/head — selectors may need refresh"]}
         onRescan={onRescan}
       />,
     );
 
-    fireEvent.click(screen.getByTestId("rescan"));
-    fireEvent.click(screen.getByTestId("rescan-footer"));
+    fireEvent.click(screen.getByTestId("warnings-action"));
+    fireEvent.click(screen.getByTestId("open-menu"));
+    fireEvent.click(await screen.findByTestId("rescan-menu"));
     expect(onRescan).toHaveBeenCalledTimes(2);
     cleanup();
   });
 
   it("says it is working and refuses a second run while one is in flight", () => {
     const onRescan = vi.fn();
-    render(<QaPanel {...base} warnings={["w"]} onRescan={onRescan} rescanning />);
+    render(<ChatPanel {...base} warnings={["w"]} onRescan={onRescan} rescanning />);
 
-    const button = screen.getByTestId("rescan") as HTMLButtonElement;
+    const button = screen.getByTestId("warnings-action") as HTMLButtonElement;
     expect(button.textContent).toContain("Re-scanning");
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
@@ -59,10 +60,12 @@ describe("re-scan", () => {
     cleanup();
   });
 
-  it("stays out of the way when the host offers no re-scan", () => {
-    render(<QaPanel {...base} warnings={["w"]} />);
-    expect(screen.queryByTestId("rescan")).toBeNull();
-    expect(screen.queryByTestId("rescan-footer")).toBeNull();
+  it("stays out of the way when the host offers no re-scan", async () => {
+    render(<ChatPanel {...base} warnings={["w"]} />);
+    expect(screen.queryByTestId("warnings-action")).toBeNull();
+    fireEvent.click(screen.getByTestId("open-menu"));
+    await screen.findByTestId("toggle-captions");
+    expect(screen.queryByTestId("rescan-menu")).toBeNull();
     cleanup();
   });
 });

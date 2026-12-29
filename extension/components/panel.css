@@ -1,0 +1,189 @@
+/* Styles of the panel. They live in its shadow root, so GitHub's page and the
+   panel don't reach each other; see `mount.tsx` for the one part
+   that has to go on the page itself. */
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "./ui/shadcn.css";
+@source "./";
+
+@custom-variant dark (&:is(.dark, .dark *));
+
+/* On the host, because the theme's radii are computed there. */
+:host {
+  --radius: 0.625rem;
+}
+
+/* The colours are GitHub's own. Its variables inherit into the shadow root, so
+   the panel follows whatever theme the page has, high contrast included. */
+.libre-cr {
+  color-scheme: light;
+  --background: var(--bgColor-default);
+  --foreground: var(--fgColor-default);
+  --popover: var(--overlay-bgColor);
+  --popover-foreground: var(--fgColor-default);
+  --primary: var(--fgColor-default);
+  --primary-foreground: var(--bgColor-default);
+  --secondary: var(--bgColor-muted);
+  --secondary-foreground: var(--fgColor-default);
+  --muted: var(--bgColor-muted);
+  --muted-foreground: var(--fgColor-muted);
+  --accent: var(--bgColor-muted);
+  --accent-foreground: var(--fgColor-default);
+  --destructive: var(--fgColor-danger);
+  --border: var(--borderColor-default);
+  --input: var(--borderColor-default);
+  --ring: var(--fgColor-accent);
+  --link: var(--fgColor-accent);
+  --attention: var(--fgColor-attention);
+  --done: var(--fgColor-done);
+}
+.libre-cr.dark {
+  color-scheme: dark;
+}
+
+/* A theme chosen in the options, or a page without those variables. */
+.libre-cr[data-theme="light"] {
+  --bgColor-default: #ffffff;
+  --bgColor-muted: #f6f8fa;
+  --overlay-bgColor: #ffffff;
+  --fgColor-default: #1f2328;
+  --fgColor-muted: #59636e;
+  --fgColor-accent: #0969da;
+  --fgColor-danger: #d1242f;
+  --fgColor-attention: #9a6700;
+  --fgColor-done: #8250df;
+  --borderColor-default: #d1d9e0;
+}
+.libre-cr[data-theme="dark"] {
+  --bgColor-default: #0d1117;
+  --bgColor-muted: #151b23;
+  --overlay-bgColor: #010409;
+  --fgColor-default: #f0f6fc;
+  --fgColor-muted: #9198a1;
+  --fgColor-accent: #4493f8;
+  --fgColor-danger: #f85149;
+  --fgColor-attention: #d29922;
+  --fgColor-done: #ab7df8;
+  --borderColor-default: #3d444d;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-link: var(--link);
+  --color-attention: var(--attention);
+  --color-done: var(--done);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Rendered markdown. */
+@layer components {
+  .markdown {
+    @apply text-sm leading-relaxed wrap-break-word;
+
+    > div {
+      @apply mt-3 animate-in duration-300 fade-in-0 first:mt-0;
+    }
+    > div:has(> h1, > h2, > h3, > h4) {
+      @apply mt-5 first:mt-0;
+    }
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+      @apply font-semibold;
+    }
+    h1 {
+      @apply text-base;
+    }
+    ul,
+    ol {
+      @apply flex flex-col gap-1 pl-5;
+    }
+    ul {
+      @apply list-disc;
+    }
+    ol {
+      @apply list-decimal;
+    }
+    li > ul,
+    li > ol {
+      @apply mt-1;
+    }
+    li::marker {
+      @apply text-muted-foreground;
+    }
+    li:has(> input) {
+      @apply -ml-5 list-none;
+    }
+    code {
+      @apply rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.8125em];
+    }
+    pre {
+      @apply overflow-x-auto rounded-lg border bg-muted px-3 py-2.5 scrollbar-thin;
+    }
+    pre code {
+      @apply bg-transparent p-0 text-xs leading-relaxed;
+    }
+    table {
+      @apply block max-w-full overflow-x-auto text-[0.8125rem] scrollbar-thin;
+    }
+    th,
+    td {
+      @apply border-b px-2 py-1.5 text-left align-top first:pl-0;
+    }
+    th {
+      @apply font-medium text-muted-foreground;
+    }
+    blockquote {
+      @apply border-l-2 pl-3 text-muted-foreground;
+    }
+    a {
+      @apply text-link underline-offset-3 hover:underline;
+    }
+    hr {
+      @apply border-t;
+    }
+  }
+}
+
+/* Whoever asks for less motion gets the end state at once. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+  }
+}

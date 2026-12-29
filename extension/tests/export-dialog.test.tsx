@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { DaemonClient } from "../utils/daemon/client";
-import { ExportModal, buildExportBody } from "../components/ExportModal";
+import { ExportDialog, buildExportBody } from "../components/ExportDialog";
 
 function jsonResponse(body: unknown, init: Partial<ResponseInit> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -12,7 +12,7 @@ function jsonResponse(body: unknown, init: Partial<ResponseInit> = {}): Response
   });
 }
 
-describe("ExportModal", () => {
+describe("ExportDialog", () => {
   afterEach(() => cleanup());
 
   it("buildExportBody only sends the tool log with context", () => {
@@ -68,10 +68,10 @@ describe("ExportModal", () => {
       { fetch: fetchFn as unknown as typeof fetch },
     );
 
-    render(<ExportModal client={client} sessionId="sess1" onClose={() => {}} />);
+    render(<ExportDialog client={client} sessionId="sess1" open onOpenChange={() => {}} />);
 
     // Pick "notes + context" + min severity = suggestion.
-    fireEvent.click(screen.getByLabelText(/Notes \+ investigation context/));
+    fireEvent.click(screen.getByRole("radio", { name: /Notes \+ investigation context/ }));
     fireEvent.change(screen.getByTestId("severity-min"), {
       target: { value: "suggestion" },
     });
@@ -98,8 +98,8 @@ describe("ExportModal", () => {
       { endpoint: "http://127.0.0.1:1", token: "t" },
       { fetch: fetchFn as unknown as typeof fetch },
     );
-    render(<ExportModal client={client} sessionId="sess1" onClose={() => {}} />);
-    fireEvent.click(screen.getByLabelText(/GitHub review/));
+    render(<ExportDialog client={client} sessionId="sess1" open onOpenChange={() => {}} />);
+    fireEvent.click(screen.getByRole("radio", { name: /GitHub review/ }));
     fireEvent.click(screen.getByTestId("export-go"));
     expect(await screen.findByText(/REQUEST_CHANGES/)).toBeTruthy();
     expect(screen.getByText(/fix this/)).toBeTruthy();

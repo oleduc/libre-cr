@@ -58,9 +58,14 @@ welcome but must be flagged.
   through `parseServerFrame` (`extension/utils/daemon/frames.ts`), which
   drops unknown/malformed frames with a warning instead of crashing the
   panel. New frame types extend `SERVER_FRAME_TYPES` and the union together.
-- **Inline styles, not Tailwind.** All panel CSS is a string constant
-  injected into the Shadow DOM (`extension/components/styles.ts`) so nothing
-  leaks to/from the host page and there is no bundler-side CSS pipeline.
+- **Tailwind and shadcn/ui for the panel**, inside its shadow root, so nothing
+  leaks to or from GitHub's page. `components/panel.css` holds the theme: use
+  its names (`bg-muted`, `text-destructive`), not colours. Components in
+  `components/ui/` are shadcn's own; `npx shadcn add` writes them next to
+  `extension/`, so move them, and give new pop-ups
+  `container={usePortalContainer()}` or they open outside the shadow root,
+  unstyled. Marks on GitHub's own page stay plain CSS keyed on `data-*`
+  (`utils/presentation/page-styles.ts`).
 - `chrome.storage` access only through the typed `StorageShape` keys in
   `extension/utils/daemon/storage.ts` — add a key there, never ad-hoc.
 - Comments mirror Rust: each module opens with a header comment that names

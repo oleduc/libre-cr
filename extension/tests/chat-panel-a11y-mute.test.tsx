@@ -3,12 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 
 import { DaemonClient } from "../utils/daemon/client";
 import { diffFile } from "./helpers/diff";
-import { QaPanel } from "../components/QaPanel";
-import { ExportModal } from "../components/ExportModal";
+import { ChatPanel } from "../components/ChatPanel";
+import { ExportDialog } from "../components/ExportDialog";
 import { getKey } from "../utils/daemon/storage";
 
 // Controllable stand-in for `ChatSession` so tests can feed server frames
-// (e.g. `presentation_call`) into a mounted QaPanel.
+// (e.g. `presentation_call`) into a mounted ChatPanel.
 const { fakeSessions } = vi.hoisted(() => ({
   fakeSessions: [] as Array<{
     init: unknown;
@@ -82,12 +82,12 @@ function mockClient(): DaemonClient {
   );
 }
 
-describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
+describe("ChatPanel — aria-live + mute toggle (I16/I18)", () => {
   afterEach(() => cleanup());
 
   it("conversation pane is annotated as a polite live region", async () => {
     const { container } = render(
-      <QaPanel
+      <ChatPanel
         client={mockClient()}
         sessionId="s"
         prSlug="x/y#1"
@@ -96,7 +96,7 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
         onClose={() => {}}
       />,
     );
-    const conv = container.querySelector(".libre-cr-conversation");
+    const conv = container.querySelector('[data-testid="conversation"]');
     expect(conv).not.toBeNull();
     expect(conv!.getAttribute("aria-live")).toBe("polite");
     expect(conv!.getAttribute("role")).toBe("log");
@@ -104,7 +104,7 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
 
   it("clicking the mute toggle persists the per-session preference", async () => {
     render(
-      <QaPanel
+      <ChatPanel
         client={mockClient()}
         sessionId="sess-mute"
         prSlug="x/y#1"
@@ -113,13 +113,12 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
         onClose={() => {}}
       />,
     );
-    const btn = await screen.findByTestId("toggle-mute-presentations");
-    expect(btn.getAttribute("aria-pressed")).toBe("false");
-    expect(btn.textContent).toBe("🔊");
+    fireEvent.click(screen.getByTestId("open-menu"));
+    const item = await screen.findByTestId("toggle-mute-presentations");
+    expect(item.getAttribute("aria-checked")).toBe("true"); // answers may mark the diff
 
-    fireEvent.click(btn);
-    expect(btn.getAttribute("aria-pressed")).toBe("true");
-    expect(btn.textContent).toBe("🔇");
+    fireEvent.click(item);
+    expect(item.getAttribute("aria-checked")).toBe("false");
 
     await waitFor(async () => {
       const map = (await getKey("session.presentations_muted")) ?? {};
@@ -135,7 +134,7 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
     document.body.appendChild(container);
 
     render(
-      <QaPanel
+      <ChatPanel
         client={mockClient()}
         sessionId="sess-mute-gate"
         prSlug="x/y#1"
@@ -146,10 +145,11 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
     );
 
     // Mute, then ask a question.
+    fireEvent.click(screen.getByTestId("open-menu"));
     fireEvent.click(await screen.findByTestId("toggle-mute-presentations"));
-    const textarea = screen.getByPlaceholderText(/Ask a question/);
+    const textarea = screen.getByRole("textbox", { name: "Message" });
     fireEvent.change(textarea, { target: { value: "highlight something" } });
-    fireEvent.click(screen.getByText(/Ask ▶/));
+    fireEvent.click(screen.getByLabelText("Send"));
 
     await waitFor(() => expect(fakeSessions.length).toBe(1));
     const sess = fakeSessions[0]!;
@@ -175,25 +175,16 @@ describe("QaPanel — aria-live + mute toggle (I16/I18)", () => {
   });
 });
 
-describe("ExportModal — focus trap & dialog semantics (I18)", () => {
+describe("ExportDialog — focus trap & dialog semantics (I18)", () => {
   afterEach(() => cleanup());
 
-  it("has role=dialog, aria-modal, aria-labelledby pointing at the title", () => {
+  it("has role=dialog and is named by its title", () => {
     const client = new DaemonClient(
       { endpoint: "http://127.0.0.1:1", token: "t" },
       { fetch: (() => Promise.resolve(new Response("{}", { status: 200 }))) as unknown as typeof fetch },
     );
-    const { container } = render(
-      <ExportModal client={client} sessionId="s1" onClose={() => {}} />,
-    );
-    const dialog = container.querySelector('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog!.getAttribute("aria-modal")).toBe("true");
-    const labelledBy = dialog!.getAttribute("aria-labelledby");
-    expect(labelledBy).toBeTruthy();
-    const title = document.getElementById(labelledBy!);
-    expect(title).not.toBeNull();
-    expect(title!.textContent).toMatch(/Export review draft/);
+    render(<ExportDialog client={client} sessionId="s1" open onOpenChange={() => {}} />);
+    expect(screen.getByRole("dialog", { name: "Export review draft" })).toBeTruthy();
   });
 
   it("closes when Escape is pressed", () => {
@@ -201,9 +192,10 @@ describe("ExportModal — focus trap & dialog semantics (I18)", () => {
       { endpoint: "http://127.0.0.1:1", token: "t" },
       { fetch: (() => Promise.resolve(new Response("{}", { status: 200 }))) as unknown as typeof fetch },
     );
-    const onClose = vi.fn();
-    render(<ExportModal client={client} sessionId="s1" onClose={onClose} />);
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const onOpenChange = vi.fn();
+    render(<ExportDialog client={client} sessionId="s1" open onOpenChange={onOpenChange} />);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    expect(onOpenChange.mock.calls[0]![0]).toBe(false);
   });
 });

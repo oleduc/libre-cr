@@ -455,6 +455,19 @@ is cheaply abandoned.
 The expanded-turns gesture went because its reason did: it chose which old
 evidence the model could still see, and now it sees all that fits.
 
+## 2026-12-29 — the panel became a chat
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `05` § Tech Stack | Hand-written CSS, no framework | shadcn/ui and Tailwind in the shadow root | Changed |
+| `05` § Tech Stack | One content script with everything in it, on every GitHub page | A small one that loads the panel on PR pages | Changed |
+| `05` § The Panel | Q and A blocks that collapse, a thinking trace, a footer | Chat messages, a live status that folds into "Used N tools", an effects bar, a menu | Changed |
+| `05` § Diff Interaction Layer | "Show on diff" not built | Built | Corrected |
+| `05` § Error Surfaces | No retry button | "Try again" when setup fails | Changed |
+
+"No Tailwind" was right for a few hundred lines of CSS. Menus, dialogs, focus
+handling and dark mode are what a component library is for.
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

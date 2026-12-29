@@ -1,7 +1,7 @@
 # Libre CR — Browser Extension
 
 The Manifest V3 extension that augments GitHub PR pages with selection UI,
-a Q&A panel, and presentation effects. The extension is intentionally thin:
+a chat panel, and presentation effects. The extension is intentionally thin:
 the daemon is the source of truth for all conversation and code data.
 
 > Status: Phase 0 (scaffolding). See [`../specs/05-browser-extension.md`](../specs/05-browser-extension.md).
@@ -28,6 +28,8 @@ pnpm zip             # zipped artifact for the Web Store
 
 - `entrypoints/background.ts` — service worker.
 - `entrypoints/content/` — content script; loads on all of github.com, shows itself on PR pages.
+- `entrypoints/panel.ts` — the panel's code, which the content script loads on PR pages only.
+- `components/` — the panel, on shadcn/ui (`components/ui/`) and Tailwind (`panel.css`).
 - `entrypoints/popup/` — toolbar popup.
 - `entrypoints/options/` — options page.
 

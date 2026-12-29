@@ -1,12 +1,17 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { PanelRightCloseIcon, PanelRightIcon, XIcon } from "lucide-react";
+import { cn } from "cn";
 
+import { IconButton } from "@/components/IconButton";
 import type { PanelDock, PanelGeometry } from "../utils/daemon/storage";
 import { getKey, getPanelPosition, setKey, setPanelPosition } from "../utils/daemon/storage";
 import { reservePageSpace } from "../utils/page-dock";
 
 export interface ShellProps {
   prUrl: string;
+  /** Closed, the panel is hidden and gives the page its room back. */
+  open?: boolean;
   children: ReactNode;
   initialPosition?: { x: number; y: number; width: number; height: number };
 }
@@ -36,38 +41,41 @@ export function TitleBar({
   onClose,
   children,
 }: {
-  title: string;
+  /** Which PR this is about. */
+  title?: string;
   onClose: () => void;
   children?: ReactNode;
 }) {
   const dock = useContext(DockContext);
   return (
-    <div className="libre-cr-titlebar">
-      <span>{title}</span>
-      <span style={{ display: "flex", gap: 4 }}>
-        {children}
-        {dock ? (
-          <button
-            onClick={dock.toggle}
-            disabled={!dock.hasRoom}
-            aria-label="dock to the right"
-            aria-pressed={dock.docked}
-            title={
-              !dock.hasRoom
-                ? "The window is too narrow to dock the panel"
-                : dock.docked
-                  ? "Float over the page"
-                  : "Dock to the right of the page"
-            }
-            data-testid="toggle-dock"
-          >
-            {dock.docked ? "❐" : "◨"}
-          </button>
-        ) : null}
-        <button onClick={onClose} aria-label="close" title="Close">
-          ×
-        </button>
+    <div
+      data-testid="title-bar"
+      className={cn(
+        "flex h-11 shrink-0 items-center gap-0.5 border-b pr-2 pl-4 text-muted-foreground select-none",
+        !dock?.docked && "cursor-grab active:cursor-grabbing",
+      )}
+    >
+      <span className="mr-auto flex min-w-0 items-baseline gap-2">
+        <span className="shrink-0 font-semibold text-foreground">Libre CR</span>
+        <span className="truncate text-xs">{title}</span>
       </span>
+      {children}
+      {dock ? (
+        <IconButton
+          onClick={dock.toggle}
+          disabled={!dock.hasRoom}
+          label="Dock to the right"
+          tooltip={dock.docked ? "Float over the page" : "Dock to the right of the page"}
+          title={dock.hasRoom ? undefined : "The window is too narrow to dock the panel"}
+          aria-pressed={dock.docked}
+          data-testid="toggle-dock"
+        >
+          {dock.docked ? <PanelRightCloseIcon /> : <PanelRightIcon />}
+        </IconButton>
+      ) : null}
+      <IconButton onClick={onClose} label="Close" data-testid="close-panel">
+        <XIcon />
+      </IconButton>
     </div>
   );
 }
@@ -91,7 +99,7 @@ function fitToViewport(g: PanelGeometry): PanelGeometry {
   };
 }
 
-export function Shell({ prUrl, children, initialPosition }: ShellProps) {
+export function Shell({ prUrl, open = true, children, initialPosition }: ShellProps) {
   const [pos, setPos] = useState(initialPosition);
   const ref = useRef<HTMLDivElement | null>(null);
   const dragState = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
@@ -134,7 +142,8 @@ export function Shell({ prUrl, children, initialPosition }: ShellProps) {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  useLayoutEffect(() => reservePageSpace(dockWidth), [dockWidth]);
+  const reserved = open ? dockWidth : 0;
+  useLayoutEffect(() => reservePageSpace(reserved), [reserved]);
   useLayoutEffect(() => () => reservePageSpace(0), []);
 
   const toggleDock = () => {
@@ -236,7 +245,7 @@ export function Shell({ prUrl, children, initialPosition }: ShellProps) {
   // Floating only for lack of room: the saved position may be from a window
   // wide enough to dock in, so it can be outside this one.
   const floating = pos && dock?.docked ? fitToViewport(pos) : pos;
-  const style: CSSProperties & Record<`--${string}`, string> = docked
+  const style: CSSProperties = docked
     ? {
         top: 0,
         left: "auto",
@@ -244,7 +253,6 @@ export function Shell({ prUrl, children, initialPosition }: ShellProps) {
         bottom: 0,
         width: dockWidth,
         height: "auto",
-        "--libre-cr-docked": `${dockWidth}px`,
       }
     : floating
       ? {
@@ -260,19 +268,29 @@ export function Shell({ prUrl, children, initialPosition }: ShellProps) {
   return (
     <div
       ref={ref}
-      className={docked ? "libre-cr-shell docked" : "libre-cr-shell"}
+      data-testid="panel"
+      data-docked={docked}
+      inert={!open}
+      className={cn(
+        "fixed flex flex-col overflow-hidden bg-background text-foreground transition-[opacity,scale,translate,visibility] duration-200 ease-out",
+        docked
+          ? "animate-in border-l fade-in-0 slide-in-from-right-8"
+          : "top-20 right-6 h-160 max-h-[calc(100vh-96px)] min-h-80 w-105 max-w-[92vw] min-w-75 animate-in resize rounded-xl border shadow-xl zoom-in-98 fade-in-0",
+        !open && "invisible opacity-0",
+        !open && (docked ? "translate-x-8" : "translate-y-2 scale-98"),
+      )}
       style={style}
       data-pr-url={prUrl}
       onMouseDownCapture={(e) => {
         const t = e.target as HTMLElement;
-        if (!docked && t.closest(".libre-cr-titlebar") && !t.closest("button")) {
+        if (!docked && t.closest('[data-testid="title-bar"]') && !t.closest("button")) {
           onTitleDown(e);
         }
       }}
     >
       {docked ? (
         <div
-          className="libre-cr-dock-handle"
+          className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none transition-colors duration-150 hover:bg-ring/60 active:bg-ring"
           title="Drag to resize"
           data-testid="dock-handle"
           onMouseDown={(e) => e.preventDefault()} // no text selection

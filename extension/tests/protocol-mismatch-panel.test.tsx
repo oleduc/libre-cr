@@ -31,9 +31,7 @@ it.each([
   vi.spyOn(console, "warn").mockImplementation(() => {});
   requested.length = 0;
   health = reported;
-  render(
-    <ContentApp prUrl="https://github.com/o/r/pull/1" styleEl={document.createElement("style")} />,
-  );
+  render(<ContentApp prUrl="https://github.com/o/r/pull/1" />);
   await screen.findByText(message);
   expect(requested).toEqual(["/v1/health"]);
 });

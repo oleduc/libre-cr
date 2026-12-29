@@ -6,7 +6,7 @@
 // not here: the daemon enforces them and must keep them without the extension.
 
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { MessageView } from "../components/Message";
 import type { LiveToolPart } from "../utils/chat";
@@ -29,8 +29,11 @@ describe("truncation notice", () => {
     const notice = screen.getByTestId("truncation-notice");
     expect(notice.textContent).toMatch(/1 tool result hit the context limits/);
     expect(notice.textContent).toMatch(/589,499 chars/);
-    // And the individual trace is marked, so it's clear which call was cut.
+    // And the call itself is marked, so it's clear which one was cut.
+    fireEvent.click(screen.getByText("Used 2 tools"));
+    fireEvent.click(screen.getByText("Read the PR's changes"));
     expect(screen.getByText(/truncated from 589,499 chars/)).toBeTruthy();
+    expect(screen.getAllByLabelText("shortened")).toHaveLength(1);
   });
 
   it("stays silent when everything fit", () => {

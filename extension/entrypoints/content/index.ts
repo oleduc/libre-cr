@@ -1,14 +1,10 @@
-// Content script — loads on every GitHub page, and shows itself on PR pages.
+// Content script — loads on every GitHub page, and shows the panel on PR pages.
 // Implements the lifecycle from `specs/05-browser-extension.md`
 // § Content Script Lifecycle.
 
-import { createRoot, type Root } from "react-dom/client";
-import { createElement } from "react";
-
-import { ContentApp } from "../../components/ContentApp";
 import { requestBuildCheck } from "../../utils/dev-reload";
 import { isPullRequestPage } from "../../utils/github/detect";
-import { installEffectStyles } from "../../utils/presentation/page-styles";
+import { loadPanel } from "../../utils/panel-loader";
 
 export default defineContentScript({
   // Not only PR pages: GitHub opens a PR from its lists without reloading, and
@@ -24,59 +20,36 @@ export default defineContentScript({
     /** The PR this tab shows, and whether it got here without a reload. */
     let shown = currentPr();
     let moved = false;
-    let root: Root | null = null;
-    let host: HTMLElement | null = null;
+    /** The panel on the page, or on its way there. */
+    let panel: { remove?: () => void } | null = null;
 
     const tearDown = () => {
-      try {
-        root?.unmount();
-      } catch {
-        // ignore
-      }
-      root = null;
-      if (host?.parentNode) host.parentNode.removeChild(host);
-      host = null;
+      panel?.remove?.();
+      panel = null;
     };
 
-    const init = () => {
+    const init = async () => {
       const prUrl = currentPr();
-      if (!prUrl) {
-        tearDown();
-        return;
+      if (!prUrl || panel) return;
+      const mine: { remove?: () => void } = {};
+      panel = mine;
+      try {
+        const mountPanel = await loadPanel();
+        // The tab may have moved on while the code loaded.
+        if (panel === mine) mine.remove = mountPanel({ prUrl, movedHere: moved });
+      } catch (e) {
+        // Typically an extension updated under this tab. A reload fixes it.
+        console.warn("[libre-cr] could not load the panel; reload the page.", e);
+        if (panel === mine) panel = null;
       }
-      if (root) return; // already mounted
-      host = document.createElement("div");
-      host.id = "libre-cr-root";
-      // Avoid being affected by GitHub's CSS.
-      host.style.all = "initial";
-      // Highlights/annotations land on GitHub's rows, outside the shadow root.
-      installEffectStyles(document);
-      const shadow = host.attachShadow({ mode: "open" });
-      // Keystrokes inside the panel bubble to `document` retargeted to this
-      // host <div>, so GitHub's hotkey handler sees a non-editable target and
-      // fires shortcuts ("t" → search, "s", "/", …). Stop them at the boundary;
-      // React's own listeners live on `mount` inside the shadow and still fire.
-      for (const type of ["keydown", "keypress", "keyup"]) {
-        host.addEventListener(type, (e) => e.stopPropagation());
-      }
-      const styleEl = document.createElement("style");
-      // Inject the styles. Lazy-loaded via dynamic import would split chunks;
-      // a static import keeps the bundle simple.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      shadow.appendChild(styleEl);
-      const mount = document.createElement("div");
-      shadow.appendChild(mount);
-      document.documentElement.appendChild(host);
-      root = createRoot(mount);
-      root.render(createElement(ContentApp, { prUrl, styleEl, movedHere: moved }));
     };
 
-    init();
+    void init();
 
     // GitHub uses Turbo; listen for nav events.
     const onTurbo = () => {
       tearDown();
-      init();
+      void init();
     };
     document.addEventListener("turbo:render", onTurbo);
     document.addEventListener("turbo:load", onTurbo);

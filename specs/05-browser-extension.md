@@ -7,7 +7,7 @@ The thinnest of the three components. Its job is:
 1. Detect PR pages and scrape their content from the DOM.
 2. Pair with the local review daemon and authenticate.
 3. Provide selection-driven UI in the diff view.
-4. Open a Q&A panel that streams answers from the daemon.
+4. Open a chat panel that streams answers from the daemon.
 5. Show conversation history and notes for the current PR.
 6. Hand off review drafts to the GitHub review composer (clipboard or DOM injection).
 
@@ -36,7 +36,11 @@ These elements ported as-is or with minor edits:
 
 Same as POC: WXT + React + TypeScript. Manifest V3. Anthropic SDK (and friends) are gone; what remains is HTTP + WebSocket + JSON.
 
-Styling is a hand-written CSS string injected into the panel's shadow root, plus a separate page-level sheet for diff effects installed via `adoptedStyleSheets` (CSSOM insertion survives GitHub's `style-src` CSP). There is no Tailwind and no CSS framework: the panel is a few hundred lines of CSS, and the effect styles must key on `data-*` attributes rather than classes anyway (see `09-presentation-tools.md`).
+The panel is built on shadcn/ui (Base UI underneath) and Tailwind, compiled into one stylesheet inside its shadow root. Two things need care there. `@property` rules don't count inside a shadow root, so the mount copies them to the document. Pop-ups default to `document.body`, so ours get a container inside the root. The panel takes its colours from GitHub's own CSS variables when they are on the page and has fixed light and dark values otherwise.
+
+Diff effects are a separate page-level sheet installed via `adoptedStyleSheets` (CSSOM insertion survives GitHub's `style-src` CSP), in plain CSS: they must key on `data-*` attributes rather than classes (see `09-presentation-tools.md`).
+
+**The panel loads only where it shows.** The content script runs on every GitHub page and is a few kilobytes. On a PR page it imports the panel's file (`panel.js`, a web-accessible resource limited to github.com). If that fails, typically because the extension was updated under an open tab, it says so in the console and a reload fixes it.
 
 ## Manifest Surface
 
@@ -112,14 +116,14 @@ content-script load
   ─→ POST /v1/sessions with the scraped data
        • Receive session_id, worktree_ready, repo_local_path
        • If !worktree_ready: poll /v1/sessions/:id until it is, with a sensible cap
-  ─→ Mount Shadow DOM UI:
-       • Floating "CR" button anchored to the PR header
+  ─→ On a PR page: load the panel's code and mount its Shadow DOM UI:
+       • Floating "CR" button, bottom right
        • Diff selection observers (track user selection in diff tables)
   ─→ Wire SPA navigation: re-detect, re-init, re-mount on PR change
   ─→ Wire cleanup on unload / invalidation
 ```
 
-The "CR" button stays minimal — it indicates connectivity and opens the Q&A panel. We do not auto-open the panel; reviewers are reading code first, asking questions second.
+The "CR" button stays minimal — it indicates connectivity and opens the panel. We do not auto-open the panel; reviewers are reading code first, asking questions second.
 
 ## Selection Model
 
@@ -248,7 +252,7 @@ landed, on PRs picked for having them (2026-09-10):
   nothing selectable is resolved. Resolved threads reach the model the other
   way, through `get_pr_comments`, which reads the payload and does see them.
 
-The affordance is mounted whether or not the Q&A panel is open — the panel
+The affordance is mounted whether or not the panel is open — the panel
 opens on selecting a comment. Requiring the panel first would defeat the
 gesture, whose point is to start from the comment.
 
@@ -272,7 +276,7 @@ anchor, because the DOM holds neither the virtualized threads nor the resolved
 ones. Selection uses the DOM instead: it needs the element the reviewer is
 hovering, which is by definition mounted.
 
-**Re-scan page.** The panel offers a control — in the footer, and beside the
+**Re-scan page.** The panel offers a control — in its menu, and beside the
 selector warnings when there are any — that re-runs the scrape, upserts the
 session with what it found, and re-checks the checkout. The setup is not a
 one-shot: the panel mounts at `document_idle`, which is not necessarily after
@@ -292,48 +296,47 @@ allocated until Chrome killed the tab. The handler is read through a ref, and
 an unchanged selection is not treated as a state change, so the cycle has no
 way to start.
 
-The selection is sticky — it persists until cleared or replaced. The Q&A panel header shows the current selection ("`src/auth.ts:42-48` selected · [×]"). Asking a question without a selection is allowed (it's just "ask about this PR").
+The selection is sticky — it persists until cleared or replaced. It shows as a chip in the message box, and on each message that was sent with one. A message without a selection is allowed (it's just "ask about this PR").
 
-## Q&A Panel
+## The Panel
 
-A floating widget tied to the current session. Three regions:
+A chat about the PR, in a window tied to the current session:
 
 ```
 ┌──────────────────────────────────────────────────┐
-│ [≡] PR #123 — feat: bcrypt migration        × □  │   ← title bar, drag handle
+│ Libre CR  foo/bar#123            [export][⋮][▯][×]│  ← title bar, drag handle
 ├──────────────────────────────────────────────────┤
-│ Selection: src/auth.ts:42–48               [×]   │   ← current selection chip
+│                              ┌ src/auth.ts:42–48 ┐│
+│            ┌────────────────────────────────────┐│  ← the user, with the code
+│            │ why is md5 still in this file?     ││    the message is about
+│            └────────────────────────────────────┘│
+│ Used 3 tools ›                                    │  ← the assistant
+│ …the answer, as plain text…                       │
+│ [copy] [save as note]  On the diff (2)            │
+│ ┌ Note · Warning ─────────────────────────────┐  │
+│ │ Legacy hash path, see PR #99                │  │
+│ └─────────────────────────────────────────────┘  │
 ├──────────────────────────────────────────────────┤
-│                                                   │
-│ Conversation                                      │
-│ ┌──────────────────────────────────────────┐    │
-│ │ Q:  why is md5 still in this file?       │    │
-│ │ A:  …streaming text…                      │    │
-│ │     [▾] thinking trace (3 tool calls)    │    │
-│ └──────────────────────────────────────────┘    │
-│ ┌──────────────────────────────────────────┐    │
-│ │ Note: legacy hash path — see PR #99      │    │
-│ └──────────────────────────────────────────┘    │
-│                                                   │
-├──────────────────────────────────────────────────┤
-│ Verbs                                             │
-│ [Find callers] [Show history] [Related tests]    │
-│ [Compare to base] [Explain]                       │
-├──────────────────────────────────────────────────┤
-│ ┌────────────────────────────────────────────┐  │
-│ │ Ask a question about the selection...      │  │
-│ └────────────────────────────────────────────┘  │
-│                              [Add note] [Ask ▶]  │
+│ 2 highlights                        [Tour (2)] [×]│  ← only with effects
+│ (Find callers) (Show history) (Related tests) …   │
+│ ┌──────────────────────────────────────────────┐ │
+│ │ src/auth.ts:42–48 ×                          │ │
+│ │ Ask about this code…                         │ │
+│ │ [Add note]                               (↑) │ │
+│ └──────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────┘
 ```
 
 Behavior:
 
-- **Conversation scrolls.** New turns append at the bottom. Older turns collapse to single-line summaries when a new question lands; click a collapsed summary to expand. Collapse is a *controlled* prop owned by the panel (not seeded once from local component state), so the collapse-older behavior actually re-applies as the conversation grows.
-- **Thinking trace** is collapsed by default. Click expands to show the sequence of tool calls + truncated results. The reviewer should *want* to look at this when they're skeptical.
-- **Notes** look distinct from Q&A turns: gray background, no thinking trace, simple text.
-- **Verbs** are buttons. Clicking one immediately runs the verb against the current selection — no question text required. It is sent as a message with the verb's name as its text.
-- **Question box** accepts text. Enter submits. Shift-Enter newlines. Each submission is a new WS connection (per `04-review-daemon.md`). While an answer is being written the send button is **Stop**: it ends the answer there and keeps what was written.
+- **It reads as a chat**, not as a list of questions and answers: the user's messages are bubbles on the right, answers are text on the left, without labels.
+- **Waiting is visible and specific.** The message appears at once, then a shimmering status names what the assistant is doing ("Reading `auth.ts`…"). When the answer goes on, it folds into "Used N tools", which opens to the calls, their input and the start of their results. The reviewer should *want* to look there when they're skeptical.
+- **The view follows the answer** until the reviewer scrolls up; a button goes back to the end. Text arrives in bursts and is revealed at an even pace.
+- **Notes** look distinct: a bordered card with the severity.
+- **Verbs** are buttons. Clicking one immediately runs the verb against the current selection. It is sent as a message with the verb's name as its text.
+- **Message box**: Enter sends, Shift-Enter adds a line, and it grows with the text. Each message is a new WS connection (per `04-review-daemon.md`). While an answer is being written the send button is **Stop**: it ends the answer there and keeps what was written.
+- **Closing hides.** The conversation, and an answer in progress, go on behind the CR button. Effects on the diff are cleared.
+- **Motion** is short (200–300 ms) and off for people who ask their system for less.
 - **Answers render as markdown.** Model output is markdown, and reading it raw
   cost more than it saved. `marked` produces the HTML and an allowlist
   sanitizer walks it before it reaches the DOM — model output must never reach
@@ -348,18 +351,18 @@ Behavior:
   partial inline selection stays plain text. Pasting an answer into a review
   comment was otherwise a flattened wall of text.
 - **Truncated evidence is announced.** When a `tool_result` frame carries
-  `truncated_from`, the trace line is marked (`⚠ truncated from 589,499 chars`)
-  and the turn shows a notice naming how many results were shortened and where
+  `truncated_from`, the call is marked, with "truncated from 589,499 chars" beside its result,
+  and the answer shows a notice naming how many results were shortened and where
   to raise the caps. A shortened answer that looks complete is worse than a
   visible gap — see `10-grounding-and-context.md` § Reporting what was cut.
-- **Conversation restores.** The panel rebuilds prior turns from
+- **Conversation restores.** The panel rebuilds the conversation from
   `GET /v1/sessions/:id` on load — messages with their selection, answers with
   their tool calls, editable notes, and markers for stopped or failed answers. A session with no
   history starts *closed* behind the floating CR button; only history or an
   error opens it unasked.
 - **Keystrokes stay in the panel.** GitHub binds single-key document-level
   hotkeys (`t` focuses its file finder), so the panel stops propagation of key
-  events originating inside it. Typing a question must never drive the host
+  events originating inside it. Typing a message must never drive the host
   page.
 - **The panel is resizable and re-openable.** Native CSS `resize: both` with the
   size persisted per PR alongside the drag position; closing leaves a floating
@@ -378,13 +381,13 @@ Behavior:
 
 The diff itself isn't owned by us, but we layer a few things on top:
 
-> **Status:** only the last item is built. The `SelectionLayer` installs a
+> **Status:** only the first and last items are built. The `SelectionLayer` installs a
 > single capture `click` listener and renders nothing — there is no hover
-> affordance, no popover, and no "show on diff" control. Selection instead
-> rides GitHub's own gestures (see § Selection Model). The three unbuilt
+> affordance and no popover. Selection instead
+> rides GitHub's own gestures (see § Selection Model). The two unbuilt
 > items stay here as intended behaviour.
 
-- **Line highlights.** *Not built.* When a question's answer references specific lines, the panel would offer "show on diff" — clicking scrolls the diff to the file/line and applies a temporary highlight. (The underlying mechanism exists and is used by presentation tools; what is missing is the panel-side affordance.)
+- **Line highlights.** An answer that marked the diff offers "On the diff (N)", which puts its marks back and starts the tour over them.
 - **Reference popovers.** *Not built,* and blocked on `find_references`, which is a stub (`03-code-daemon.md` § Symbols).
 - **Selection gutter affordance.** *Not built.* Hovering a diff line number would reveal a small "Ask" button in the gutter.
 - **Presentation-tool effects.** During a turn, the LLM may issue `presentation_call` frames over the WS (highlight a line, annotate, scroll, open a link). The extension executes them via the same DOM injection layer. See `09-presentation-tools.md`.
@@ -395,27 +398,21 @@ We deliberately do **not** auto-annotate the diff. Annotations come only from us
 
 A small subsystem in the extension that:
 
-- Subscribes to the active Q&A WebSocket and listens for `presentation_call` frames.
+- Subscribes to the active chat WebSocket and listens for `presentation_call` frames.
 - Validates each call against a hardcoded schema for that tool name.
 - Dispatches to the underlying implementation (from the POC's `UIController`).
 - Tags every applied effect with `(session_id, turn_id, effect_id)` and tracks it in a session-scoped effect registry.
 - Sends back a `presentation_result` frame with `{ ok, result?: { effect_id }, error?, message? }`.
 
-A per-session **🔇 mute** toggle suppresses presentations for the current session. It is not cosmetic: when set, the extension sends `mute_presentations: true` in the `message` frame, and the daemon responds by not registering the presentation tools for that turn at all — so the model never emits `presentation_call` frames while muted. As defense in depth the handler also gates locally: any stray `presentation_call` arriving during a muted session is answered with `{ ok: false, error: "presentation_muted" }` rather than executed, so the agent turn still completes. The mute state is persisted per session in `browser.storage.local`.
+A per-session menu item, **Let answers mark the diff**, suppresses presentations for the current session. It is not cosmetic: when off, the extension sends `mute_presentations: true` in the `message` frame, and the daemon responds by not registering the presentation tools for that turn at all — so the model never emits `presentation_call` frames while muted. As defense in depth the handler also gates locally: any stray `presentation_call` arriving during a muted session is answered with `{ ok: false, error: "presentation_muted" }` rather than executed, so the agent turn still completes. The mute state is persisted per session in `browser.storage.local`.
 
 Effects are cleared on:
-- User clicks "Clear all effects" in the Q&A panel footer.
-- User submits the next question and the "auto-clear" setting is on (default).
-- The user closes the Q&A panel.
+- User clicks ✕ on the panel's effects bar.
+- User sends the next message and the "auto-clear" setting is on (default).
+- The user closes the panel.
 - Content script invalidation / navigation away.
 
-The Q&A panel gains a footer showing the count of currently-applied effects and a `Clear all effects` button:
-
-```text
-─────────────────────────────────────────
- 2 highlights · 1 annotation · [Clear all effects]
-─────────────────────────────────────────
-```
+A bar above the message box shows the count of currently-applied effects, the tour and a clear button.
 
 Settings (options page) for presentation behavior:
 - Auto-clear on new question (default: on).
@@ -433,7 +430,7 @@ Settings (options page) for presentation behavior:
 | `ui.theme_override` | `"system" \| "dark" \| "light"` | Optional |
 | `ui.panel_position` | `{ x, y, width, height }` per `pr_url` | Persisted floating widget geometry |
 | `ui.panel_dock` | `{ docked, width }` | Docked mode, one setting for every PR |
-| `session.presentations_muted` | `Record<session_id, bool>` | Per-session 🔇 mute state |
+| `session.presentations_muted` | `Record<session_id, bool>` | Whether answers may not mark the diff, per session |
 | `ui.protocol_mismatch` | `{ at, daemon, extension }` or absent | Set by the soft protocol-version check; surfaced in Options diagnostics |
 | `ui.last_daemon_error` | `{ at, message }` | Most recent daemon failure, for Options diagnostics |
 | `ui.last_daemon_ok_at` | epoch ms | Last successful daemon call |
@@ -478,34 +475,35 @@ Before session init the extension reads `protocol_version` from `GET /v1/health`
 ## Error Surfaces
 
 > **Status: aspirational.** The panel's state union is
-> `loading | not_paired | preparing | ready | error` and every branch renders
-> plain text. There is no toolbar pill, no retry button, no elapsed estimate
-> and no "report mismatch" link. The table is the target; what ships today is
-> the message, not the affordance. Two rows *are* real in substance: a
-> not-paired session shows a pairing prompt, and a turn error renders inline
-> in the turn.
+> `loading | not_paired | preparing | ready | error` and every branch has its
+> own view. There is no toolbar pill, no elapsed estimate and no "report
+> mismatch" link. The table is the target; what ships today is
+> the message, not the affordance. What *is* real: a not-paired session
+> says how to pair, a daemon that does not answer and a failed worktree show a
+> message with "Try again", and a provider error shows in the conversation,
+> without a retry button.
 
 | Condition | UI |
 |---|---|
 | Daemon not paired | Banner with "Pair daemon" CTA |
 | Daemon unreachable | Toolbar pill turns gray, banner: "Daemon offline · [Retry]" |
-| Worktree pending | Q&A panel header: "Preparing repo… (~Ns)" |
-| Worktree failed (private PR) | Q&A panel: error block with specific message + retry button |
-| Provider error during turn | Inline in the Q&A turn: "Error: <message> · [Retry]" |
+| Worktree pending | Panel: "Preparing repo… (~Ns)" |
+| Worktree failed (private PR) | Panel: error block with specific message + retry button |
+| Provider error during turn | In the conversation: "Error: <message> · [Retry]" |
 | Selector breakage (scrape returns nothing) | Soft warning + opens a small "report mismatch" link |
 
 ## Testing Surface
 
 - **Fixture tests** for the GitHub adapter (carry over the existing approach).
-- **Daemon API mock** for the content script. The Q&A flow can be exercised end-to-end against a mock that returns canned stream frames.
+- **Daemon API mock** for the content script. The chat can be exercised end-to-end against a mock that returns canned stream frames.
 - **Pairing flow tests** simulate the options-page handshake.
 
-We do not unit-test floating-widget mechanics beyond what's already covered in the POC. The Q&A panel itself is small enough that integration tests cover it adequately.
+We do not unit-test floating-widget mechanics beyond what's already covered in the POC. The rest of the panel has component tests (jsdom) and browser tests, which alone can check the shadow root, the theme and lazy loading.
 
 ## Performance Targets
 
 - Scrape PR data and POST `/v1/sessions`: <300 ms after DOM ready, for a typical PR.
-- Open Q&A panel from button click: <50 ms.
+- Open the panel from button click: <50 ms.
 - First token of answer visible in panel: bounded by LLM TTFB (typically ~500–1500 ms for current frontier models) + ~10–20 ms transport. The daemon's tool dispatch may add a few hundred ms before the first text token if the model leads with a tool call, but in that case the panel shows the tool call frame immediately.
 
 ## Privacy Posture

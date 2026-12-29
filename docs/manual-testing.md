@@ -51,7 +51,7 @@ invocation, and the CI matrix: [development/testing.md](development/testing.md).
 ## Tier 2 — Keyless full-stack smoke (mock provider)
 
 This proves the entire pipeline — daemon supervision, pairing, the extension
-transport, the Q&A panel, presentation effects — **without an API key and
+transport, the chat panel, presentation effects — **without an API key and
 without cloning the PR's repo**. The mock provider replays a scripted answer,
 and `code_intel = true` hands each session a fake worktree instantly, so you're
 testing the plumbing in isolation from the LLM and from git.
@@ -199,14 +199,14 @@ way you found it.
 - [ ] Clicking a deleted line quotes the deleted code, not the line that replaced it
 - [ ] Click selects a line; shift-click extends to a range; ✕ clears it
 - [ ] Cmd/Ctrl-click selects the word **under the pointer**. Try one near the end of a long line
-- [ ] Selecting a line that has a review thread quotes the code, not the comments: check the question's `get_selection` in the trace
+- [ ] Selecting a line that has a review thread quotes the code, not the comments: check the `get_selection` call under "Used N tools"
 - [ ] Verbs gray out when the selection doesn't fit: Find callers needs a symbol, for instance
 - [ ] Highlights and annotations land on the right rows
 - [ ] On a fresh answer, the tour steps through the effects and scrolls to files below the fold
-- [ ] "Captions off" hides the captions, and "Captions on" brings them back
-- [ ] "Clear all effects", then "Show on diff" on an old answer puts them back
+- [ ] "Show captions" in the ⋮ menu hides the captions and brings them back
+- [ ] ✕ on the "N highlights" bar clears them; "On the diff" under an old answer puts them back
 - [ ] A line the assistant highlights and then scrolls to keeps its colour, with the caption on the same line as the code
-- [ ] Muted: a new answer adds no effects
+- [ ] With "Let answers mark the diff" off, a new answer adds no effects
 
 ### Review threads
 
@@ -218,28 +218,39 @@ way you found it.
 ### Conversation
 
 - [ ] Each of the five verbs answers
-- [ ] Enter sends, Shift-Enter adds a line, the answer streams in
-- [ ] The thinking trace lists the tools. `get_pr_diff` lists the PR's files, **on an open PR and on a merged one**
+- [ ] Enter sends, Shift-Enter adds a line. The message appears at once, then a shimmering status that names each tool, then the answer, evenly
+- [ ] While an answer comes in: scroll up and the view stays put; the round arrow goes back to the end; the next message can be typed but not sent
+- [ ] "Used N tools" opens the list of tools, and each tool its input and result. `get_pr_diff` lists the PR's files, **on an open PR and on a merged one**
 - [ ] A follow-up that only makes sense with the earlier messages ("and the second one?") is answered, without the assistant reading the same files again
 - [ ] Ask about one line, then about another: the assistant doesn't mix them up, and each message keeps its own code
 - [ ] Stop an answer half way: what was written stays, marked as stopped, also after a reload. "Go on" continues it
 - [ ] With an older daemon, the panel says to update the daemon and creates nothing
+- [ ] Close the panel during an answer and open it again: the answer went on
+- [ ] With the daemon stopped, the panel says so, and "Try again" works once it runs again
 - [ ] Notes: add, edit the text and severity, save an answer as a note, delete
-- [ ] Export: every content and format option copies what it says
+- [ ] Export: opens over the page, closes with Escape and with a click beside it; every content and format option copies what it says
 - [ ] Typing in the panel doesn't trigger GitHub's keyboard shortcuts
 - [ ] Drag and resize the panel; reload: the position and the conversation come back
-- [ ] Dock the panel (◨): GitHub's page gets narrower and nothing is hidden under the panel, on each page above
+- [ ] Dock the panel (title bar): GitHub's page gets narrower and nothing is hidden under the panel, on each page above
 - [ ] Docked, scroll halfway down a diff, then drag the panel's left edge: the lines you were reading stay in view
 - [ ] Docked, open GitHub's search, its review menu and its comments panel: none is hidden, and the page doesn't get narrower still
 - [ ] Docked, the tour is centred on GitHub's page
 - [ ] Docked, reload and open another PR: still docked, same width. Closing the panel, or going to the PR list, gives GitHub its full width back
 - [ ] Docked, make the window narrower than 1200 px: the panel floats, and docks again when widened
 - [ ] Undock: the panel is where it was on this PR
-- [ ] "Re-scan page" keeps the conversation
+- [ ] "Re-scan page" in the ⋮ menu keeps the conversation
 - [ ] Moving between the PR's tabs without a reload keeps the panel working
 - [ ] Following a link to another PR without a reload moves the panel to that PR: its title says so, and `get_pr_metadata` has the new PR's title and branches
 - [ ] Opening a PR from the repository's PR list, without a refresh, shows the CR button; going back to the list removes it
 - [ ] Other GitHub pages (home, a repository, an issue) show nothing of Libre CR
+
+### Looks
+
+- [ ] Each of GitHub's themes (its Appearance settings: light, dark, dimmed, high contrast): the panel follows without a reload. Text, buttons, code and pop-ups are readable
+- [ ] Light or Dark in the options overrides that
+- [ ] The menu, tooltips, "Save as note" and the export window look like the panel and aren't cut off, floating and docked
+- [ ] With "Reduce motion" on in the system settings, nothing slides, shimmers or spins
+- [ ] By keyboard alone: Tab reaches every button, with a visible ring; the menu and pop-ups close with Escape and give the focus back
 
 ### Popup
 
