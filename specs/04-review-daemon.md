@@ -41,6 +41,9 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 - **`DELETE /v1/sessions/:id`**
   Drop conversation and any user notes for this PR. Does not remove the worktree (that's the code daemon's eviction job).
 
+- **`DELETE /v1/sessions/:id/messages`**
+  Clear the conversation: drop its messages and their tool calls, keep the notes. `409` while an answer is being written.
+
 ### Conversation
 
 The API is a chat API. A conversation is a list of **messages**; the daemon holds it, and a client only ever sends the new one.

@@ -7,7 +7,7 @@ use axum::{
     http::{header, HeaderValue, Method, StatusCode},
     middleware,
     response::{IntoResponse, Response},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
     Json, Router,
 };
 use libre_cr_common::http_api::{
@@ -50,7 +50,7 @@ use super::auth::auth_middleware;
 
 use super::export::{build_export, ExportRequest};
 use super::state::AppState;
-use super::ws::ws_chat_handler;
+use super::ws::{ws_chat_handler, BusyGuard};
 
 pub struct ListenInfo {
     pub addr: SocketAddr,
@@ -72,6 +72,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions", post(create_session).get(list_sessions))
         .route("/v1/sessions/{id}", get(get_session).delete(delete_session))
         .route("/v1/sessions/{id}/chat", get(ws_chat_handler))
+        .route("/v1/sessions/{id}/messages", delete(clear_conversation))
         .route("/v1/sessions/{id}/notes", post(create_note))
         .route(
             "/v1/sessions/{id}/notes/{note_id}",
@@ -319,6 +320,25 @@ async fn delete_session(
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
     let ok = state.store.delete_session(&id).await?;
+    Ok(if ok {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    })
+}
+
+/// Delete the messages and keep the notes. Not while an answer is being
+/// written: it would be stored into the conversation that was just cleared.
+async fn clear_conversation(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    let Some(_guard) = BusyGuard::try_claim(&state.busy_sessions, &id) else {
+        return Err(Error::Conflict(
+            "An answer is still being written. Stop it first.".into(),
+        ));
+    };
+    let ok = state.store.clear_conversation(&id).await?;
     Ok(if ok {
         StatusCode::NO_CONTENT
     } else {

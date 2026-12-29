@@ -490,6 +490,12 @@ The old spec kept daemon settings out of the extension so that each setting had
 one home. They still do, in the daemon. What changed is that the reviewer no
 longer has to know that to find them.
 
+## 2026-12-29 — clearing a conversation
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `04` § Sessions, `07` § Conversation Lifetime | A conversation only goes with its session | `DELETE /v1/sessions/:id/messages`, and a menu item that asks first. Notes stay | Added |
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

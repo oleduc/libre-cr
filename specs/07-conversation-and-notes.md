@@ -174,7 +174,8 @@ A future v2.x can add OAuth-backed posting that uses this structure directly.
 
 - Sessions persist indefinitely by default. They cost ~KB per session in SQLite; no urgency to delete.
 - A configurable idle eviction cleans sessions with `last_active_at` older than `session_idle_evict_days` (default 90). User can change in config.
-- Conversation turns are evicted with their session — never independently.
+- Conversation turns are evicted with their session — never one by one. The reviewer can clear all of them (**⋮ → Clear conversation…**, after a confirmation) to start over.
+- Clearing keeps the notes: they are what the review is for, and the export is made of them.
 - Notes are evicted with their session. The export draft is the artifact meant to live in GitHub.
 
 The popup's "recent sessions" list shows the six latest, regardless of age.

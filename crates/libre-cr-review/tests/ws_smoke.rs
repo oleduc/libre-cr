@@ -224,5 +224,14 @@ async fn ws_second_connect_returns_409() {
         }
         Err(e) => panic!("unexpected: {e}"),
     }
+
+    // Nor can the conversation be cleared under the answer.
+    let clear = c
+        .delete(format!("http://{}/v1/sessions/{sid}/messages", h.addr))
+        .bearer_auth(&h.token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(clear.status(), 409);
     let _ = ws1.close(None).await;
 }

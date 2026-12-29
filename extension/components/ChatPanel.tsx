@@ -12,6 +12,7 @@ import {
   ShareIcon,
   SettingsIcon,
   SparklesIcon,
+  Trash2Icon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import type { VerbDescriptor } from "../utils/daemon/frames";
 import { openSettings } from "../utils/open-settings";
 import { getKey, setKey } from "../utils/daemon/storage";
 import type { Selection } from "../utils/selection";
+import { ClearDialog } from "./ClearDialog";
 import { Composer } from "./Composer";
 import { ExportDialog } from "./ExportDialog";
 import { MessageView } from "./Message";
@@ -80,6 +82,7 @@ export function ChatPanel(props: ChatPanelProps) {
   const [verbs, setVerbs] = useState<VerbDescriptor[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
   const [muted, toggleMuted] = useMuted(sessionId);
   const [diffChange, dismissDiffChange] = useDiffChange(props);
   const [firstPair, dismissFirstPair] = useFirstPair();
@@ -87,6 +90,7 @@ export function ChatPanel(props: ChatPanelProps) {
 
   const chat = useConversation(client, sessionId, props.initialMessages);
   const diff = usePresentation({ muted, open });
+  const notes = chat.messages.filter((m) => m.role === "note").length;
   const marks = diff.effects.highlights + diff.effects.annotations;
   // What is restored was there before; only what comes after it moves in.
   const [openedAt] = useState(() => Date.now());
@@ -173,6 +177,15 @@ export function ChatPanel(props: ChatPanelProps) {
                 </DropdownMenuItem>
               </>
             ) : null}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={chat.answering || notes === chat.messages.length}
+              data-testid="open-clear"
+              onClick={() => setClearOpen(true)}
+            >
+              <Trash2Icon /> Clear conversation…
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem data-testid="open-settings" onClick={openSettings}>
               <SettingsIcon /> Settings
@@ -336,6 +349,15 @@ export function ChatPanel(props: ChatPanelProps) {
         sessionId={sessionId}
         open={exportOpen}
         onOpenChange={setExportOpen}
+      />
+      <ClearDialog
+        open={clearOpen}
+        onOpenChange={setClearOpen}
+        notes={notes}
+        onClear={async () => {
+          await chat.clear();
+          diff.reset();
+        }}
       />
     </>
   );

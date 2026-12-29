@@ -77,6 +77,12 @@ export function useConversation(
 
   const stop = useCallback(() => sessionRef.current?.stop(), []);
 
+  /** Start over: only the notes stay. */
+  const clear = useCallback(async () => {
+    await client.clearConversation(sessionId);
+    setMessages((all) => all.filter((m) => m.role === "note"));
+  }, [client, sessionId]);
+
   const addNote = useCallback(
     async (
       text: string,
@@ -127,5 +133,5 @@ export function useConversation(
     [client, sessionId],
   );
 
-  return { messages, answering, send, stop, addNote, editNote, deleteNote };
+  return { messages, answering, send, stop, clear, addNote, editNote, deleteNote };
 }

@@ -58,16 +58,21 @@ export function usePresentation({ muted, open }: { muted: boolean; open: boolean
     if (!open) clear();
   }, [open, clear]);
 
+  /** Forget the answer that had the diff, its tour included. */
+  const reset = useCallback(() => {
+    clear();
+    manager.resetSteps();
+    offeredTour.current = false;
+  }, [clear, manager]);
+
   /** The answer `key` is about to own the diff. */
   const begin = useCallback(
     (key: string, session: ChatSession) => {
-      clear();
-      manager.resetSteps();
-      offeredTour.current = false;
+      reset();
       setShownAnswer(key);
       manager.attach(session);
     },
-    [clear, manager],
+    [reset, manager],
   );
 
   /** Put a past answer's effects back on the diff, and offer their tour. */
@@ -103,6 +108,7 @@ export function usePresentation({ muted, open }: { muted: boolean; open: boolean
     begin,
     show,
     clear,
+    reset,
     tour: tour && effects.steps > 0 ? { ...tour, steps: manager.steps } : null,
     showStep,
     showAllSteps: () => {

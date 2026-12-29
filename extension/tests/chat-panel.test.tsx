@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 
 import { DaemonClient } from "../utils/daemon/client";
 import { ChatPanel } from "../components/ChatPanel";
-import { answer, done, text } from "./helpers/messages";
+import { answer, done, note, text } from "./helpers/messages";
 
 const VERBS = [
   {
@@ -275,5 +275,41 @@ describe("ChatPanel conversation", () => {
     expect(screen.getByText("not now")).toBeTruthy();
     await askOnce("two");
     expect(screen.getAllByTestId("user-message")).toHaveLength(2);
+  });
+
+  it("clears the conversation once confirmed, and keeps the notes", async () => {
+    const client = mockClient();
+    const clear = vi.spyOn(client, "clearConversation").mockRejectedValueOnce(new Error("nope"));
+    mount({
+      client,
+      initialMessages: [answer([text("an old answer")]), note("my finding", "warning")],
+    });
+    const open = async () => {
+      fireEvent.click(screen.getByTestId("open-menu"));
+      fireEvent.click(await screen.findByTestId("open-clear"));
+      return screen.findByTestId("clear-dialog");
+    };
+    expect((await open()).textContent).toContain("Your note stays.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByTestId("clear-dialog")).toBeNull());
+    expect(clear).not.toHaveBeenCalled();
+
+    // A failure leaves everything, and says why.
+    await open();
+    fireEvent.click(screen.getByTestId("confirm-clear"));
+    expect(await screen.findByText("nope")).toBeTruthy();
+    expect(screen.getByText("an old answer")).toBeTruthy();
+
+    clear.mockResolvedValueOnce();
+    fireEvent.click(screen.getByTestId("confirm-clear"));
+    await waitFor(() => expect(screen.queryByText("an old answer")).toBeNull());
+    expect(screen.getByText("my finding")).toBeTruthy();
+    expect(clear).toHaveBeenCalledWith("s");
+    await waitFor(() => expect(screen.queryByTestId("clear-dialog")).toBeNull());
+
+    // Only the note is left: nothing to clear.
+    fireEvent.click(screen.getByTestId("open-menu"));
+    const item = await screen.findByTestId("open-clear");
+    expect(item.getAttribute("aria-disabled")).toBe("true");
   });
 });

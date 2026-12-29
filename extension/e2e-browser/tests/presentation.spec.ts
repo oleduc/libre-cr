@@ -116,7 +116,7 @@ test.describe("presentation tools", () => {
     });
   }
 
-  test("an answer's tour is back after a reload", async () => {
+  test("an answer's tour is back after a reload, until the conversation is cleared", async () => {
     const browser = await launchWithExtension();
     try {
       await injectAuth(browser, daemon);
@@ -136,6 +136,18 @@ test.describe("presentation tools", () => {
       await panel.getByTestId("tour-start").click();
       await expect(panel.getByTestId("tour-count")).toHaveText("1 / 1");
       await expect(panel.getByTestId("tour")).toContainText("watch this");
+
+      // Clearing the conversation takes the marks and the tour with it, for good.
+      await panel.getByTestId("open-menu").click();
+      await panel.getByTestId("open-clear").click();
+      await panel.getByTestId("confirm-clear").click();
+      await expect(panel.getByTestId("empty-state")).toBeVisible();
+      await expect(panel.getByTestId("diff-bar")).toHaveCount(0);
+      await expect(panel.getByTestId("tour")).toHaveCount(0);
+      await expect(page.locator('[data-libre-cr-tag="highlight"]')).toHaveCount(0);
+      await page.reload();
+      await panel.getByTestId("launcher").click();
+      await expect(panel.getByTestId("empty-state")).toBeVisible();
     } finally {
       await browser.context.close();
     }

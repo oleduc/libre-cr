@@ -366,6 +366,29 @@ impl Store {
         Ok(n > 0)
     }
 
+    /// Delete a session's messages, with the tool calls they made. Its notes
+    /// stay. False if there is no such session.
+    pub async fn clear_conversation(&self, session_id: &str) -> Result<bool> {
+        let mut conn = self.inner.lock().await;
+        let tx = conn.transaction()?;
+        let found: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE session_id=?1)",
+            params![session_id],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "DELETE FROM turns WHERE session_id=?1 AND kind<>'note'",
+            params![session_id],
+        )?;
+        // The answers that notes were saved from are gone.
+        tx.execute(
+            "UPDATE turns SET source_turn_id=NULL WHERE session_id=?1",
+            params![session_id],
+        )?;
+        tx.commit()?;
+        Ok(found)
+    }
+
     /// Cross-session FTS search. Returns matching turns alongside the parent
     /// session's `pr_url`, a short snippet derived from SQLite's `snippet()`
     /// function, and the raw FTS5 `bm25()` score (lower = better in BM25, so

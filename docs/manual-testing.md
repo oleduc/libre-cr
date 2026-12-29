@@ -244,6 +244,7 @@ way you found it.
 - [ ] Docked, reload and open another PR: still docked, same width. Closing the panel, or going to the PR list, gives GitHub its full width back
 - [ ] Docked, make the window narrower than 1200 px: the panel floats, and docks again when widened
 - [ ] Undock: the panel is where it was on this PR
+- [ ] "Clear conversation…" in the ⋮ menu asks first, then removes the messages and the highlights and keeps the notes, also after a reload. The next answer knows nothing of the old ones. It is off while an answer comes in
 - [ ] "Re-scan page" in the ⋮ menu keeps the conversation
 - [ ] Moving between the PR's tabs without a reload keeps the panel working
 - [ ] Following a link to another PR without a reload moves the panel to that PR: its title says so, and `get_pr_metadata` has the new PR's title and branches

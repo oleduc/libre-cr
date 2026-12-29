@@ -38,6 +38,8 @@ Type anything in the message box; **Enter** sends (**Shift-Enter** for a newline
 
 The assistant gets the whole conversation with every message, including the code each message was about and what it read for its earlier answers. In a very long conversation the oldest tool results are shortened first (`max_history_chars`, see [Configuration](configuration.md)).
 
+**Clear conversation…** in the **⋮** menu deletes the messages of this PR and lets you start over. It asks first, because they can't be brought back. Your notes stay.
+
 ## What the assistant read
 
 While the assistant works, a line says what it is doing ("Reading `auth.ts`…"). Afterwards that line becomes "Used 4 tools": click it for the list (file reads, searches, git log, …), and a tool for its input and the start of its result. Look here when you're skeptical of an answer: it shows exactly what evidence was gathered.

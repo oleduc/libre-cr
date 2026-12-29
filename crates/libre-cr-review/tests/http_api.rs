@@ -816,3 +816,72 @@ async fn config_takes_instructions_and_says_whether_a_key_is_saved() {
     assert_eq!(cleared["global_instructions"]["text"], "");
     assert_eq!(cleared["provider"]["has_api_key"], false);
 }
+
+#[tokio::test]
+async fn clearing_a_conversation_keeps_its_notes_and_other_sessions() {
+    use libre_cr_review::storage::{Severity, ToolTrace, Turn, TurnKind, TurnStatus};
+    let h = common::start_server_default().await;
+    let mut sids = Vec::new();
+    for n in [1, 2] {
+        let pr = format!("https://github.com/a/b/pull/{n}");
+        let sess = h.store.upsert_session(&pr, json!({})).await.unwrap();
+        let sid = sess.session_id;
+        let turn = Turn {
+            turn_id: format!("t_{n}"),
+            session_id: sid.clone(),
+            ordinal: 1,
+            kind: TurnKind::Question,
+            status: TurnStatus::Ok,
+            verb: None,
+            question: Some("why pineapple?".into()),
+            selection: None,
+            answer: Some("because".into()),
+            user_content: None,
+            severity: None,
+            usage_in: 0,
+            usage_out: 0,
+            created_at: 0,
+            source_turn_id: None,
+            error: None,
+        };
+        let trace = ToolTrace {
+            trace_id: format!("tr_{n}"),
+            turn_id: turn.turn_id.clone(),
+            ordinal: 0,
+            tool_name: "read_file".into(),
+            input_json: json!({}),
+            output_json: json!({}),
+            duration_ms: 1,
+            ok: true,
+            round: 0,
+            answer_offset: 0,
+            truncated_from: None,
+        };
+        h.store.insert_turn(&turn, &[trace]).await.unwrap();
+        h.store
+            .create_note_with_source(&sid, "keep me", Severity::Info, None, Some(&turn.turn_id))
+            .await
+            .unwrap();
+        sids.push(sid);
+    }
+    let c = reqwest::Client::new();
+    let clear = |sid: String| {
+        c.delete(url(h.addr, &format!("/v1/sessions/{sid}/messages")))
+            .bearer_auth(&h.token)
+            .send()
+    };
+    assert_eq!(clear("nope".into()).await.unwrap().status(), 404);
+    assert_eq!(clear(sids[0].clone()).await.unwrap().status(), 204);
+
+    let left = h.store.list_turns(&sids[0]).await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].user_content.as_deref(), Some("keep me"));
+    assert_eq!(left[0].source_turn_id, None);
+    assert_eq!(h.store.list_turns(&sids[1]).await.unwrap().len(), 2);
+    // Search finds only the other PR's question, and both notes.
+    let hits = h.store.search_global("pineapple", 5).await.unwrap();
+    assert_eq!(hits.iter().map(|h| &h.0).collect::<Vec<_>>(), [&sids[1]]);
+    assert_eq!(h.store.search_global("keep", 5).await.unwrap().len(), 2);
+    // Clearing what is already empty is fine.
+    assert_eq!(clear(sids[0].clone()).await.unwrap().status(), 204);
+}

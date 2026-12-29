@@ -142,7 +142,7 @@ export class DaemonClient {
             ? "origin_rejected"
             : "internal");
       throw new DaemonError(
-        env?.message ?? raw ?? `HTTP ${resp.status}`,
+        env?.message || raw || `HTTP ${resp.status}`,
         resp.status,
         category,
         env,
@@ -190,6 +190,11 @@ export class DaemonClient {
 
   deleteSession(id: string): Promise<void> {
     return this.request("DELETE", `/v1/sessions/${encodeURIComponent(id)}`);
+  }
+
+  /** Delete the messages. The notes stay. */
+  clearConversation(id: string): Promise<void> {
+    return this.request("DELETE", `/v1/sessions/${encodeURIComponent(id)}/messages`);
   }
 
   addNote(
