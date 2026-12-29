@@ -1,4 +1,4 @@
-// Page-level CSS for presentation effects. These classes land on GitHub's own
+// Page-level CSS, mostly for presentation effects. These classes land on GitHub's own
 // diff rows (outside our shadow root), so the panel stylesheet can't reach
 // them. Installed as a constructed stylesheet: CSSOM insertion is not subject
 // to the page's `style-src` CSP, unlike an inline <style>.
@@ -24,6 +24,10 @@ tr[data-libre-cr-tag="highlight"] .libre-cr-label {
   opacity: 0.92; user-select: none; pointer-events: none;
 }
 html.libre-cr-hide-labels .libre-cr-label { display: none; }
+/* The strip the docked panel stands in (see page-dock.ts). */
+@media screen {
+  html[data-libre-cr-dock] { margin-right: var(--libre-cr-dock-width) !important; scrollbar-gutter: stable; }
+}
 /* Review-thread hover affordance: one fixed button, positioned from the
    thread's rect (see github/gh-selection.ts). */
 button[data-libre-cr-tag="ask"] {

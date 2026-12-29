@@ -10,6 +10,7 @@ import type { Selection } from "../utils/selection";
 import { selectionLabel, selectionSatisfies } from "../utils/selection";
 import { ConversationTurn, type NoteSeverity, type Turn } from "./ConversationTurn";
 import { ExportModal } from "./ExportModal";
+import { TitleBar } from "./Shell";
 import { TourWidget } from "./TourWidget";
 
 export interface QaPanelProps {
@@ -426,35 +427,29 @@ export function QaPanel(props: QaPanelProps) {
 
   return (
     <>
-      <div className="libre-cr-titlebar">
-        <span>Libre CR · {props.prSlug}</span>
-        <span style={{ display: "flex", gap: 4 }}>
-          <button
-            onClick={() => void togglePresentationsMuted()}
-            aria-label={presentationsMuted ? "unmute presentations" : "mute presentations"}
-            aria-pressed={presentationsMuted}
-            title={
-              presentationsMuted
-                ? "Presentations muted for this session"
-                : "Mute presentation tools for this session"
-            }
-            data-testid="toggle-mute-presentations"
-          >
-            {presentationsMuted ? "🔇" : "🔊"}
-          </button>
-          <button
-            onClick={() => setExportOpen(true)}
-            aria-label="export"
-            title="Export review draft"
-            data-testid="open-export"
-          >
-            ⇪
-          </button>
-          <button onClick={props.onClose} aria-label="close" title="Close">
-            ×
-          </button>
-        </span>
-      </div>
+      <TitleBar title={`Libre CR · ${props.prSlug}`} onClose={props.onClose}>
+        <button
+          onClick={() => void togglePresentationsMuted()}
+          aria-label={presentationsMuted ? "unmute presentations" : "mute presentations"}
+          aria-pressed={presentationsMuted}
+          title={
+            presentationsMuted
+              ? "Presentations muted for this session"
+              : "Mute presentation tools for this session"
+          }
+          data-testid="toggle-mute-presentations"
+        >
+          {presentationsMuted ? "🔇" : "🔊"}
+        </button>
+        <button
+          onClick={() => setExportOpen(true)}
+          aria-label="export"
+          title="Export review draft"
+          data-testid="open-export"
+        >
+          ⇪
+        </button>
+      </TitleBar>
       {showDiffBanner ? (
         <div className="libre-cr-banner" data-testid="diff-changed-banner">
           PR diff changed since your last review · review your notes

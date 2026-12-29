@@ -5,8 +5,10 @@ export const PANEL_STYLES = `
 :host, :root { all: initial; }
 * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
 .libre-cr-tour {
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
-  width: min(720px, calc(100vw - 48px)); background: #fff; color: #1f2328;
+  /* Centred on the page, not on the window: a docked panel takes its share. */
+  --page: calc(100vw - var(--libre-cr-docked, 0px));
+  position: fixed; left: calc(var(--page) / 2); bottom: 24px; transform: translateX(-50%);
+  width: min(720px, calc(var(--page) - 48px)); background: #fff; color: #1f2328;
   border: 1px solid #d0d7de; border-radius: 10px; box-shadow: 0 12px 32px rgba(140, 149, 159, 0.3);
   z-index: 2147483646; font-family: system-ui, -apple-system, sans-serif;
 }
@@ -85,6 +87,26 @@ export const PANEL_STYLES = `
      resized to its limit never clips its footer controls. */
   max-height: calc(100vh - 96px);
 }
+.libre-cr-shell.docked {
+  max-width: none;
+  max-height: none;
+  resize: none;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+.libre-cr-shell.docked .libre-cr-titlebar { cursor: default; }
+.libre-cr-dock-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.libre-cr-dock-handle:hover, .libre-cr-dock-handle:active { background: #0969da; }
 .libre-cr-presentation-restore {
   display: flex;
   align-items: center;
@@ -126,6 +148,7 @@ export const PANEL_STYLES = `
   font-size: 14px;
   padding: 2px 6px;
 }
+.libre-cr-titlebar button:disabled { opacity: 0.4; cursor: default; }
 .libre-cr-selection {
   background: #ddf4ff;
   padding: 6px 10px;

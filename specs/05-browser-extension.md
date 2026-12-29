@@ -365,6 +365,15 @@ Behavior:
 - **The panel is resizable and re-openable.** Native CSS `resize: both` with the
   size persisted per PR alongside the drag position; closing leaves a floating
   button that brings it back, rather than requiring a page reload.
+- **The panel floats or docks.** Docked, it is a full-height column on the right
+  and part of the layout: GitHub's page gets a right margin of the same width
+  (`utils/page-dock.ts`), so nothing lies under the panel. GitHub's layouts size
+  themselves on the room they get, so no page layout needs code of its own. A
+  title bar button switches; there is no docking by drag. Mode and width are one
+  setting for every PR, while the floating geometry stays per PR. GitHub keeps
+  at least 900 px: the column shrinks to 300 px to allow that, and below that
+  the panel floats without losing the setting. The line halfway down the window
+  stays in place when the page rewraps. Floating is the default.
 
 ## Diff Interaction Layer
 
@@ -424,6 +433,7 @@ Settings (options page) for presentation behavior:
 | `daemon.extension_origin` | `chrome-extension://<id>` | What the daemon will allow via CORS |
 | `ui.theme_override` | `"system" \| "dark" \| "light"` | Optional |
 | `ui.panel_position` | `{ x, y, width, height }` per `pr_url` | Persisted floating widget geometry |
+| `ui.panel_dock` | `{ docked, width }` | Docked mode, one setting for every PR |
 | `session.presentations_muted` | `Record<session_id, bool>` | Per-session 🔇 mute state |
 | `ui.protocol_mismatch` | `{ at, daemon, extension }` or absent | Set by the soft protocol-version check; surfaced in Options diagnostics |
 | `ui.last_daemon_error` | `{ at, message }` | Most recent daemon failure, for Options diagnostics |
