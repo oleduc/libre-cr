@@ -451,6 +451,8 @@ async fn config_limits_round_trip_and_reject_out_of_range() {
         .json()
         .await
         .unwrap();
+    // Exactly 0.2: a rounding artefact shows up in the config page's form.
+    assert_eq!(before["provider"]["temperature"], 0.2);
     assert_eq!(before["limits"]["max_tool_result_chars"], 20_000);
     assert_eq!(before["limits"]["replay_turn_chars"], 40_000);
 
@@ -458,7 +460,9 @@ async fn config_limits_round_trip_and_reject_out_of_range() {
     let resp = c
         .post(url(h.addr, "/v1/config"))
         .bearer_auth(&h.token)
-        .json(&json!({"limits": {"max_tool_result_chars": 50_000}}))
+        .json(
+            &json!({"limits": {"max_tool_result_chars": 50_000}, "provider": {"temperature": 0.7}}),
+        )
         .send()
         .await
         .unwrap();
@@ -474,6 +478,7 @@ async fn config_limits_round_trip_and_reject_out_of_range() {
         .await
         .unwrap();
     assert_eq!(after["limits"]["max_tool_result_chars"], 50_000);
+    assert_eq!(after["provider"]["temperature"], 0.7);
     assert_eq!(
         after["limits"]["replay_turn_chars"], 40_000,
         "an unmentioned cap must survive the patch"
@@ -542,6 +547,8 @@ async fn provider_capabilities_are_declared_per_kind() {
         .unwrap();
     for needle in [
         "/v1/provider/capabilities",
+        // A step would make the browser refuse to submit values between steps.
+        r#"name="temperature" type="number" step="any""#,
         "Not used by this provider, so not shown: ",
         // Hidden, not greyed out — and [hidden] has to beat the grid's display.
         "fields[key].hidden = !supported;",

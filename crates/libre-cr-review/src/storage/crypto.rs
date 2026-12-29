@@ -3,12 +3,9 @@
 
 use std::path::Path;
 
-use aes_gcm::{
-    aead::{Aead, OsRng},
-    Aes256Gcm, Key, KeyInit, Nonce,
-};
+use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use rand::RngCore;
+use rand::{rngs::SysRng, TryRng};
 
 use crate::error::{Error, Result};
 
@@ -31,7 +28,7 @@ impl InstallKey {
             return Ok(Self { bytes });
         }
         let mut bytes = [0u8; 32];
-        OsRng.fill_bytes(&mut bytes);
+        fill_random(&mut bytes)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -51,16 +48,22 @@ impl InstallKey {
     }
 }
 
+/// Fill `buf` from the operating system's random source.
+fn fill_random(buf: &mut [u8]) -> Result<()> {
+    SysRng
+        .try_fill_bytes(buf)
+        .map_err(|e| Error::Internal(format!("system random source: {e}")))
+}
+
 /// Encrypt a UTF-8 string with the install key. Returns
 /// `base64(nonce || ciphertext)`.
 pub fn encrypt_value(key: &InstallKey, plaintext: &str) -> Result<String> {
-    let k = Key::<Aes256Gcm>::from_slice(&key.bytes);
-    let cipher = Aes256Gcm::new(k);
+    let cipher = Aes256Gcm::new(&key.bytes.into());
     let mut nonce_bytes = [0u8; 12];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    fill_random(&mut nonce_bytes)?;
+    let nonce = Nonce::from(nonce_bytes);
     let ct = cipher
-        .encrypt(nonce, plaintext.as_bytes())
+        .encrypt(&nonce, plaintext.as_bytes())
         .map_err(|e| Error::Internal(format!("encrypt: {e}")))?;
     let mut buf = Vec::with_capacity(12 + ct.len());
     buf.extend_from_slice(&nonce_bytes);
@@ -72,15 +75,13 @@ pub fn decrypt_value(key: &InstallKey, blob: &str) -> Result<String> {
     let raw = B64
         .decode(blob.as_bytes())
         .map_err(|e| Error::Internal(format!("b64: {e}")))?;
-    if raw.len() < 12 {
-        return Err(Error::Internal("ciphertext too short".into()));
-    }
-    let (nonce_bytes, ct) = raw.split_at(12);
-    let k = Key::<Aes256Gcm>::from_slice(&key.bytes);
-    let cipher = Aes256Gcm::new(k);
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let (nonce_bytes, ct) = raw
+        .split_first_chunk::<12>()
+        .ok_or_else(|| Error::Internal("ciphertext too short".into()))?;
+    let cipher = Aes256Gcm::new(&key.bytes.into());
+    let nonce = Nonce::from(*nonce_bytes);
     let pt = cipher
-        .decrypt(nonce, ct)
+        .decrypt(&nonce, ct)
         .map_err(|e| Error::Internal(format!("decrypt: {e}")))?;
     String::from_utf8(pt).map_err(|e| Error::Internal(format!("utf8: {e}")))
 }
@@ -95,6 +96,29 @@ mod tests {
         let blob = encrypt_value(&key, "sk-secret").unwrap();
         let back = decrypt_value(&key, &blob).unwrap();
         assert_eq!(back, "sk-secret");
+    }
+
+    #[test]
+    fn nothing_random_repeats() {
+        let key = InstallKey::from_bytes([7u8; 32]);
+        // Reusing a nonce with one key breaks AES-GCM.
+        assert_ne!(
+            encrypt_value(&key, "x").unwrap(),
+            encrypt_value(&key, "x").unwrap()
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let new = |name| InstallKey::load_or_create(&dir.path().join(name)).unwrap();
+        assert_ne!(new("a").bytes, new("b").bytes);
+    }
+
+    /// Encrypted with aes-gcm 0.10.3, which wrote the keys people have saved.
+    #[test]
+    fn reads_a_value_stored_by_an_earlier_version() {
+        let key = InstallKey::from_bytes([7u8; 32]);
+        assert_eq!(
+            decrypt_value(&key, "AQEBAQEBAQEBAQEBBYqkxPXcnmulZKVfkuHhyATeNyiGtRyk9g==").unwrap(),
+            "sk-secret"
+        );
     }
 
     #[test]

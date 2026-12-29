@@ -78,7 +78,7 @@ pub struct AnthropicProvider {
     api_key: String,
     model: String,
     max_tokens: u32,
-    temperature: f32,
+    temperature: f64,
     endpoint: String,
     client: reqwest::Client,
 }
@@ -91,7 +91,7 @@ impl AnthropicProvider {
             .unwrap_or_default()
     }
 
-    pub fn new(api_key: String, model: String, max_tokens: u32, temperature: f32) -> Self {
+    pub fn new(api_key: String, model: String, max_tokens: u32, temperature: f64) -> Self {
         Self {
             id: "anthropic".into(),
             api_key,

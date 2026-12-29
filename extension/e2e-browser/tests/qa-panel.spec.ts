@@ -8,6 +8,7 @@
 // point for the panel-side assertions.
 
 import { test, expect } from "@playwright/test";
+import { injectAuth } from "../helpers/auth";
 import { launchWithExtension } from "../helpers/browser";
 import { startDaemon, type DaemonHandle } from "../helpers/daemon";
 import { FIXTURE_PR_URL, interceptGithub } from "../helpers/server";
@@ -31,32 +32,6 @@ const TEXT_DELTA_SCRIPT = [
   'stop_reason = "end_turn"',
   "",
 ].join("\n");
-
-async function injectAuth(
-  browser: Awaited<ReturnType<typeof launchWithExtension>>,
-  daemon: DaemonHandle,
-): Promise<void> {
-  const sw = browser.context.serviceWorkers()[0];
-  if (!sw) throw new Error("background service worker did not start");
-  await sw.evaluate(
-    async (auth: { endpoint: string; token: string; origin: string }) => {
-      await (globalThis as unknown as {
-        chrome: {
-          storage: { local: { set: (items: Record<string, unknown>) => Promise<void> } };
-        };
-      }).chrome.storage.local.set({
-        "daemon.endpoint": auth.endpoint,
-        "daemon.token": auth.token,
-        "daemon.extension_origin": auth.origin,
-      });
-    },
-    {
-      endpoint: daemon.endpoint,
-      token: daemon.token,
-      origin: `chrome-extension://${browser.extensionId}`,
-    },
-  );
-}
 
 test.describe("Q&A panel", () => {
   let daemon: DaemonHandle;

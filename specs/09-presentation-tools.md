@@ -123,7 +123,7 @@ The daemon treats the `presentation_result` exactly like a regular tool result �
 
 ### Result envelope
 
-Successful results always include an `effect_id` so the extension and daemon can later reference the effect (e.g., for `clear_presentation`). Effect records carry an optional `turn_id`, but nothing assigns it today and there is no `session_id` on them — clearing is scoped by tag (`highlight` / `annotation` / `flash`), not by turn. Per-turn scoping is intended, not built.
+Successful results always include an `effect_id` so the extension and daemon can later reference the effect (e.g., for `clear_presentation`). Effect records carry an optional `turn_id`, but nothing assigns it today and there is no `session_id` on them — clearing is scoped by tag (`highlight` / `annotation`), not by turn. Per-turn scoping is intended, not built.
 
 ## Effect Lifecycle
 
@@ -172,7 +172,7 @@ presentation calls, and the panel shows a control on an expanded answer —
 - The control appears only on an expanded answer that recorded at least one
   call, so a conversation of plain answers gains no new furniture.
 
-Clearing on a new question is **unconditional** today: there is no "keep effects" setting, and `autoClearOnNewQuestion` is declared but never read. Notes place no DOM effects at all — the only three tags are `highlight`, `annotation` and `flash`, all agent-placed — so there is nothing reviewer-curated to preserve. Both the setting and note-effect carve-out are intended, not built.
+Clearing on a new question is **unconditional** today: there is no "keep effects" setting, and `autoClearOnNewQuestion` is declared but never read. Notes place no DOM effects at all — the only tags are `highlight` and `annotation`, both agent-placed — so there is nothing reviewer-curated to preserve. Both the setting and note-effect carve-out are intended, not built.
 
 ### Applying effects to a page we do not own
 
@@ -192,9 +192,10 @@ Two properties of GitHub's diff make the naive implementation fail:
   than a silent no-op.
 
 Clearing distinguishes what we inserted from what we merely marked: annotation
-rows are ours and are removed, while highlight and flash markers sit on
-GitHub's own rows and are only stripped. Removing a flash-tagged element once
-deleted the diff row with it.
+rows are ours and are removed, while highlight markers sit on GitHub's own rows
+and are only stripped. The `scroll_to` flash is not a tag: it has its own
+attribute (`data-libre-cr-flash`), which removes itself, because the row it
+lands on is often already highlighted.
 
 ## Extension Implementation
 

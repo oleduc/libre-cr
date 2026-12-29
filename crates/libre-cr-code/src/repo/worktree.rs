@@ -132,6 +132,22 @@ impl WorktreeManager {
     }
 
     async fn fetch_ref(&self, repo_path: &Path, ref_name: &str) -> Result<(), ToolError> {
+        // Refresh the branches too. A PR is diffed against `origin/<base>`, and
+        // fetching the PR alone leaves that where the clone put it: everything
+        // merged since would look like part of the PR. FETCH_HEAD stays free
+        // for the ref below. If this fails, so will the fetch that matters.
+        let branches = crate::git::command(repo_path)
+            .args(["fetch", "--no-write-fetch-head", "origin"])
+            .output()
+            .await;
+        match branches {
+            Ok(o) if o.status.success() => {}
+            Ok(o) => tracing::warn!(
+                stderr = %String::from_utf8_lossy(&o.stderr),
+                "could not refresh the branches"
+            ),
+            Err(e) => tracing::warn!(error = %e, "could not refresh the branches"),
+        }
         let fetch_status = crate::git::command(repo_path)
             .args(["fetch", "origin"])
             .arg(ref_name)
@@ -392,6 +408,31 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(wt2.join("file.txt")).unwrap(),
             "v2\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn prepare_refreshes_the_branch_a_pr_is_diffed_against() {
+        let fx = fixture();
+        let commit = |name: &str| {
+            std::fs::write(fx.origin.join(name), "x\n").unwrap();
+            git(&fx.origin, &["add", "."]);
+            git(&fx.origin, &["commit", "-q", "-m", name]);
+        };
+        // After the clone, main moves on and a PR starts from there.
+        commit("merged-since-the-clone");
+        git(&fx.origin, &["switch", "-q", "-c", "pr"]);
+        commit("from-the-pr");
+        git(&fx.origin, &["update-ref", "refs/pull/1/head", "HEAD"]);
+
+        let wt = fx
+            .manager
+            .prepare("example.com/t/r", "refs/pull/1/head", None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            git(&wt, &["diff", "--name-only", "origin/main...HEAD"]),
+            "from-the-pr"
         );
     }
 

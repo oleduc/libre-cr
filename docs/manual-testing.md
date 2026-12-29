@@ -11,7 +11,7 @@ duplicating them:
 - [Developer docs](development/README.md) — [setup](development/setup.md), [testing](development/testing.md) (the authoritative suite/command reference)
 
 Prerequisites for any live tier: `git`, Chrome ≥ 120 (or Firefox ≥ 121), a Rust
-toolchain, and Node 20 + pnpm 9. An LLM API key is **only** needed for Tier 3.
+toolchain (1.95+), and Node 22 or 24 + pnpm. An LLM API key is **only** needed for Tier 3.
 
 ---
 
@@ -118,9 +118,9 @@ Open any GitHub PR, click the floating **CR** button, select a line, and ask
 anything. You get the canned `Reviewed: looks fine.` This confirms the full
 chain: scrape → pair → session → (fake) worktree → agent loop → stream → render.
 
-**What to click to cover the surface:** the five verbs, a free-form question,
-the thinking-trace expander, the 🔇 mute toggle (muted → no presentation
-effects apply), save-as-note with a severity, and the export modal.
+To cover every feature, work through the [feature checklist](#feature-checklist).
+The one-line script above is enough for the plumbing; the effects, tour and
+trace items need a script with tool calls, or a real provider.
 
 ---
 
@@ -163,6 +163,78 @@ questions, presentation highlights landing on the actual diff, notes, and export
 
 ---
 
+## Feature checklist
+
+Run this for a release, a dependency update, or a change to how the extension
+reads GitHub's page. Use a small public PR with at least three changed files,
+one of them well below the fold. Don't submit reviews or comments on it.
+
+**GitHub serves more than one diff page.** Run "On the diff" and "Conversation"
+on each one:
+
+| Page | How to get it |
+|---|---|
+| Classic, `/files` | Signed out: a private window, with **Allow in Incognito** on for Libre CR in `chrome://extensions` |
+| React, `/changes` | Signed in |
+
+### Pairing and options
+
+- [ ] An unpaired PR page says so and doesn't fail silently
+- [ ] The options page opens in its own tab, from the popup and from the panel
+- [ ] A wrong code shows an error; a fresh `libre-cr pair` code pairs
+- [ ] The theme choice survives a reload
+- [ ] Unpair works, and the panel notices
+
+### On the diff
+
+- [ ] The **CR** button opens the panel; it reaches "ready" and shows five verbs
+- [ ] Selector warnings: none on React; on classic, only that review comments can't be read
+- [ ] On a PR **from a fork**, `get_pr_diff` lists the PR's files (the base branch was read, not its owner)
+- [ ] Clicking a deleted line quotes the deleted code, not the line that replaced it
+- [ ] Click selects a line; shift-click extends to a range; ✕ clears it
+- [ ] Cmd/Ctrl-click selects the word **under the pointer**. Try one near the end of a long line
+- [ ] Hovering a review thread shows "Ask about this", which selects the thread (React; also on the PR's Conversation tab)
+- [ ] Selecting a line that has a review thread quotes the code, not the comments: check the question's `get_selection` in the trace
+- [ ] Verbs gray out when the selection doesn't fit: Find callers needs a symbol, for instance
+- [ ] Highlights and annotations land on the right rows
+- [ ] On a fresh answer, the tour steps through the effects and scrolls to files below the fold
+- [ ] "Captions off" hides the captions, and "Captions on" brings them back
+- [ ] "Clear all effects", then "Show on diff" on an old answer (click its text to expand it) puts them back
+- [ ] A line the assistant highlights and then scrolls to keeps its colour, with the caption on the same line as the code
+- [ ] Muted: a new answer adds no effects
+
+### Conversation
+
+- [ ] Each of the five verbs answers
+- [ ] Enter sends, Shift-Enter adds a line, the answer streams in
+- [ ] The thinking trace lists the tools. `get_pr_diff` lists the PR's files, **on an open PR and on a merged one**
+- [ ] Older answers collapse, and expand on click
+- [ ] Notes: add, edit the text and severity, save an answer as a note, delete
+- [ ] Export: every content and format option copies what it says
+- [ ] Typing in the panel doesn't trigger GitHub's keyboard shortcuts
+- [ ] Drag and resize the panel; reload: the position and the conversation come back
+- [ ] "Re-scan page" keeps the conversation
+- [ ] Moving between the PR's tabs without a reload keeps the panel working
+
+### Popup
+
+- [ ] Shows "connected", and the recent sessions open their PR
+- [ ] Search finds an **edited** note by its new text, not its old text, and no longer finds a deleted one
+
+### Config page (`libre-cr config`)
+
+- [ ] Fields the provider ignores are hidden
+- [ ] "Fetch models" fills the list, and picking one fills the model field
+- [ ] Save says "Saved."; the next question uses the new provider without a restart
+- [ ] The API key isn't readable in `review.toml`
+- [ ] With the provider unreachable, the panel shows the error
+
+### CLI
+
+- [ ] `status`, `doctor`, `logs`, `pair`, `config`, `restart` and `stop` do what they say
+
+---
+
 ## Observability while testing
 
 ```sh
@@ -199,5 +271,7 @@ uninstall) are in [troubleshooting.md](user-guide/troubleshooting.md).
 | Rust logic, a tool, a provider parser | Tier 1 |
 | Wire format (routes, WS frames, MCP tools) | Tier 1 + Tier 2 (both sides talk) |
 | Extension UI, panel, presentation effects | Tier 2 |
+| How the extension reads or marks GitHub's page | Tier 2 + the [feature checklist](#feature-checklist) on every page |
+| Dependencies | Tier 1 + the [feature checklist](#feature-checklist) |
 | Provider integration, agent-loop behavior on real models | Tier 3 |
 | Anything you're about to ship | all three |

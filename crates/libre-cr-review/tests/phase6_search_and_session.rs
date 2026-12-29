@@ -172,7 +172,7 @@ async fn ws_free_form_ask_streams_when_verb_is_absent() {
     );
     let (mut ws, _resp) = tokio_tungstenite::connect_async(req).await.unwrap();
     // No `verb`, no `selection` — pure free-form ask.
-    ws.send(Message::Text(
+    ws.send(Message::text(
         json!({"question":"what is going on here?"}).to_string(),
     ))
     .await

@@ -6,10 +6,12 @@ import {
   CODE_CELL_SEL,
   FILE_CONTAINER_SEL,
   NUM_CELL_SEL,
+  codeOf,
   hitTestLine,
   pickIdentifier,
   textOfLines,
 } from "../utils/github/diff";
+import { THREAD_SEL } from "../utils/github/comments";
 import {
   installCommentAffordance,
   watchGithubLineSelection,
@@ -18,6 +20,32 @@ import {
 export interface SelectionLayerProps {
   onSelect: (sel: Selection | null) => void;
   enabled?: boolean;
+}
+
+/** Which character of the line was clicked. Past its end this is the text's
+ *  length, which names no identifier. */
+function columnAt(code: Element, ev: MouseEvent): number {
+  const doc = code.ownerDocument as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  const pos = doc.caretPositionFromPoint?.(ev.clientX, ev.clientY);
+  // Chrome before 128 has only the older call.
+  const range = pos ? null : doc.caretRangeFromPoint?.(ev.clientX, ev.clientY);
+  const node = pos?.offsetNode ?? range?.startContainer;
+  if (!node) return 0;
+  if (!code.contains(node)) return code.textContent?.length ?? 0;
+  const before = doc.createRange();
+  before.selectNodeContents(code);
+  before.setEnd(node, pos?.offset ?? range?.startOffset ?? 0);
+  const column = before.toString().length;
+  // The right half of the last character and the space after the line both
+  // give the end of the text; only the first is on a word.
+  if (column > 0 && column === code.textContent?.length && node.nodeType === Node.TEXT_NODE) {
+    before.setStart(node, Math.max(0, before.endOffset - 1));
+    if (ev.clientX <= before.getBoundingClientRect().right) return column - 1;
+  }
+  return column;
 }
 
 export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps) {
@@ -46,15 +74,14 @@ export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps
       if (el.closest("a, button, input, select, textarea, summary, [role='button']")) return;
       if (!el.closest(FILE_CONTAINER_SEL)) return;
       if (!el.closest(`${NUM_CELL_SEL}, ${CODE_CELL_SEL}`)) return;
+      // The React UI renders review threads inside the code cell; clicking in
+      // one is not clicking the line. They have their own control.
+      if (el.closest(THREAD_SEL)) return;
       const hit = hitTestLine(target);
       if (!hit) return;
       // Which side of a split/replacement row the click landed on — text
       // extraction must quote that side, not the row's first code cell.
-      const side =
-        (el.closest("[data-diff-side]")?.getAttribute("data-diff-side") as
-          | "left"
-          | "right"
-          | null) ?? undefined;
+      const side = hit.side === "L" ? "left" : "right";
       // Cmd-click → symbol; shift-click → range start/end; plain click → line.
       if (ev.metaKey || ev.ctrlKey) {
         // Try to pick the identifier from the line text — from the *clicked*
@@ -64,21 +91,9 @@ export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps
           el.closest(CODE_CELL_SEL) ??
           (target as Element | null)?.closest?.("tr")?.querySelector?.(CODE_CELL_SEL);
         if (td) {
-          const text = td.textContent ?? "";
-          // Best-effort column: use mouse offset proportional to text length.
-          const rect = (td as HTMLElement).getBoundingClientRect();
-          // A zero-width rect (hidden cell, jsdom) would make the ratio NaN
-          // and silently disable symbol picking — fall back to column 0.
-          const col =
-            rect.width > 0
-              ? Math.max(
-                  0,
-                  Math.min(
-                    text.length - 1,
-                    Math.floor(((ev.clientX - rect.left) / rect.width) * text.length),
-                  ),
-                )
-              : 0;
+          const code = codeOf(td);
+          const text = code.textContent ?? "";
+          const col = columnAt(code, ev);
           const ident = pickIdentifier(text, col);
           if (ident) {
             onSelect({

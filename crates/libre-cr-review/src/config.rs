@@ -87,7 +87,7 @@ pub struct ProviderConfig {
     pub api_key_enc: String,
     pub model: String,
     pub max_tokens: u32,
-    pub temperature: f32,
+    pub temperature: f64,
     #[serde(default)]
     pub endpoint: String,
     /// Where the `chatgpt` kind keeps its OAuth tokens. Configurable so tests

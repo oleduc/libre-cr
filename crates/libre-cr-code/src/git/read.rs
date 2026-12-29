@@ -32,9 +32,8 @@ pub fn read_blob_at_ref(
     let tree = commit
         .tree()
         .map_err(|e| ToolError::internal(format!("tree: {e}")))?;
-    let mut buf: Vec<u8> = Vec::new();
     let entry = tree
-        .lookup_entry_by_path(file, &mut buf)
+        .lookup_entry_by_path(file)
         .map_err(|e| ToolError::internal(format!("lookup: {e}")))?
         .ok_or_else(|| {
             ToolError::new(
@@ -75,9 +74,8 @@ pub fn list_dir_at_ref(
 
     let normalized = dir.trim_start_matches('/').trim_end_matches('/');
     if !normalized.is_empty() && normalized != "." {
-        let mut buf: Vec<u8> = Vec::new();
         let sub = tree
-            .lookup_entry_by_path(normalized, &mut buf)
+            .lookup_entry_by_path(normalized)
             .map_err(|e| ToolError::internal(format!("lookup: {e}")))?
             .ok_or_else(|| {
                 ToolError::new(
@@ -136,7 +134,7 @@ pub fn discover_repo_root(start: &Path) -> Result<PathBuf, ToolError> {
     let repo = gix::discover(start)
         .map_err(|e| ToolError::new(ErrorCode::UnknownRepo, format!("not a git repo: {e}")))?;
     Ok(repo
-        .work_dir()
+        .workdir()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| start.to_path_buf()))
 }

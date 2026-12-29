@@ -100,7 +100,7 @@ impl SpawnedDaemon {
         // Make sure no stale endpoint file is mistaken for the new daemon's.
         let _ = std::fs::remove_file(&endpoint_path);
 
-        let child = Command::new(&review_bin)
+        let mut child = Command::new(&review_bin)
             .arg("--config")
             .arg(&config_path)
             .arg("serve")
@@ -113,7 +113,7 @@ impl SpawnedDaemon {
             .spawn()
             .context("spawn libre-cr-review serve")?;
 
-        let endpoint = wait_for_endpoint(&endpoint_path, Duration::from_secs(10))
+        let endpoint = wait_for_endpoint(&endpoint_path, &mut child)
             .await
             .context("daemon did not publish endpoint")?;
 
@@ -150,7 +150,7 @@ impl SpawnedDaemon {
 
         let review_bin =
             built_bin("libre-cr-review").ok_or_else(|| anyhow!("review bin missing on restart"))?;
-        let child = Command::new(&review_bin)
+        let mut child = Command::new(&review_bin)
             .arg("--config")
             .arg(&self.config_path)
             .arg("serve")
@@ -161,10 +161,10 @@ impl SpawnedDaemon {
             .kill_on_drop(true)
             .spawn()
             .context("respawn libre-cr-review serve")?;
-        self.child = Some(child);
-        self.endpoint = wait_for_endpoint(&endpoint_path, Duration::from_secs(10))
+        self.endpoint = wait_for_endpoint(&endpoint_path, &mut child)
             .await
             .context("daemon did not republish endpoint")?;
+        self.child = Some(child);
         Ok(())
     }
 
@@ -194,10 +194,14 @@ impl Drop for SpawnedDaemon {
     }
 }
 
-async fn wait_for_endpoint(path: &Path, total: Duration) -> Result<String> {
-    let deadline = std::time::Instant::now() + total;
+/// Wait for the daemon to publish its URL. One that exits fails the wait at once.
+async fn wait_for_endpoint(path: &Path, child: &mut Child) -> Result<String> {
+    let deadline = super::give_up_at();
     let mut last_err = String::new();
     while std::time::Instant::now() < deadline {
+        if let Some(status) = child.try_wait()? {
+            return Err(anyhow!("daemon exited before publishing: {status}"));
+        }
         match std::fs::read_to_string(path) {
             Ok(s) => {
                 let t = s.trim().to_string();
@@ -221,7 +225,7 @@ async fn wait_for_endpoint(path: &Path, total: Duration) -> Result<String> {
 /// Quick HTTP-client convenience for tests.
 pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(super::PATIENCE)
         .build()
         .expect("reqwest client")
 }

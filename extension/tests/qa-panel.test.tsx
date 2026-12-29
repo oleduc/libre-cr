@@ -70,6 +70,26 @@ vi.mock("../utils/daemon/proxy", () => ({
 describe("QaPanel", () => {
   afterEach(() => cleanup());
 
+  it("keeps captions hidden across renders until they are switched back on", async () => {
+    render(
+      <QaPanel
+        client={mockClient()}
+        sessionId="s"
+        prSlug="o/r#1"
+        selection={null}
+        onClearSelection={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await screen.findByText("Explain");
+    const hidden = () => document.documentElement.classList.contains("libre-cr-hide-labels");
+    fireEvent.click(screen.getByText("Captions on"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "re-render" } });
+    expect(hidden()).toBe(true);
+    fireEvent.click(screen.getByText("Captions off"));
+    expect(hidden()).toBe(false);
+  });
+
   it("renders verbs from /v1/verbs and disables ones the selection doesn't satisfy", async () => {
     const client = mockClient();
     render(

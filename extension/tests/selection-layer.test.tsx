@@ -27,7 +27,7 @@ function buildReactUiFixture(): HTMLElement {
     '<tbody><tr class="diff-line-row">' +
     '<td class="focusable-grid-cell new-diff-line-number" data-diff-side="left" data-line-number="7">7</td>' +
     '<td class="focusable-grid-cell new-diff-line-number" data-diff-side="right" data-line-number="8">8</td>' +
-    '<td class="diff-text-cell focusable-grid-cell" data-diff-side="right" data-line-number="8">let x = 1;</td>' +
+    '<td class="diffTextCell__iDACzF" data-diff-cell="text" data-diff-side="right" data-line-number="8">let x = 1;</td>' +
     "</tr></tbody>";
   document.body.appendChild(table);
   return table;
@@ -43,7 +43,7 @@ describe("SelectionLayer — GitHub React 'changes' UI", () => {
     const table = buildReactUiFixture();
     const onSelect = vi.fn<(s: Selection | null) => void>();
     render(<SelectionLayer onSelect={onSelect} />);
-    fireEvent.click(table.querySelector("td.diff-text-cell")!);
+    fireEvent.click(table.querySelector('td[data-diff-cell="text"]')!);
     expect(onSelect).toHaveBeenCalledWith({ kind: "line", file: "src/b.rs", line: 8, text: "let x = 1;" });
   });
 });
@@ -60,14 +60,14 @@ describe("SelectionLayer — symbol pick uses the clicked cell", () => {
     table.innerHTML =
       '<tbody><tr class="diff-line-row">' +
       '<td class="focusable-grid-cell new-diff-line-number" data-diff-side="left" data-line-number="4">4</td>' +
-      '<td class="diff-text-cell focusable-grid-cell" data-diff-side="left" data-line-number="4">old_name</td>' +
+      '<td class="diffTextCell__iDACzF" data-diff-cell="text" data-diff-side="left" data-line-number="4">old_name</td>' +
       '<td class="focusable-grid-cell new-diff-line-number" data-diff-side="right" data-line-number="5">5</td>' +
-      '<td class="diff-text-cell focusable-grid-cell" data-diff-side="right" data-line-number="5">new_name</td>' +
+      '<td class="diffTextCell__iDACzF" data-diff-cell="text" data-diff-side="right" data-line-number="5">new_name</td>' +
       "</tbody></tr>";
     document.body.appendChild(table);
     const onSelect = vi.fn<(s: Selection | null) => void>();
     render(<SelectionLayer onSelect={onSelect} />);
-    const right = table.querySelector('td.diff-text-cell[data-diff-side="right"]')!;
+    const right = table.querySelector('td[data-diff-cell="text"][data-diff-side="right"]')!;
     fireEvent.click(right, { metaKey: true });
     expect(onSelect).toHaveBeenCalledTimes(1);
     const sel = onSelect.mock.calls[0]![0]!;
@@ -75,6 +75,18 @@ describe("SelectionLayer — symbol pick uses the clicked cell", () => {
     expect((sel as { identifier: string }).identifier).toBe("new_name");
     // The quoted text must come from the clicked (right) side too.
     expect((sel as { text?: string }).text).toBe("new_name");
+  });
+
+  it("ignores clicks inside a review thread, which sits in the code cell", () => {
+    const table = buildReactUiFixture();
+    table
+      .querySelector('td[data-diff-cell="text"]')!
+      .insertAdjacentHTML("beforeend", '<div data-testid="review-thread"><p>Why?</p></div>');
+    const onSelect = vi.fn<(s: Selection | null) => void>();
+    render(<SelectionLayer onSelect={onSelect} />);
+    fireEvent.click(table.querySelector("p")!);
+    fireEvent.click(table.querySelector("p")!, { metaKey: true });
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
 

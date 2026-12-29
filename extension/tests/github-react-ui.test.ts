@@ -1,6 +1,13 @@
 import { describe, expect, it, beforeEach } from "vitest";
 
-import { enumerateDiffLines, ensureFileRendered, findRow, hitTestLine } from "../utils/github/diff";
+import {
+  enumerateDiffLines,
+  ensureFileRendered,
+  findRow,
+  hitTestLine,
+  textOfLines,
+} from "../utils/github/diff";
+import { highlightLines } from "../utils/presentation/handlers";
 import { scrapePr } from "../utils/github/scrape";
 
 // Trimmed from a live github.com/<owner>/<repo>/pull/<n>/changes page (the
@@ -110,5 +117,49 @@ describe("GitHub React 'changes' UI", () => {
     expect(await ensureFileRendered("Cargo.lock")).toBe(true);
     expect(findRow("Cargo.lock", 3)).not.toBeNull();
     expect(await ensureFileRendered("nope.txt")).toBe(false);
+  });
+});
+
+// Read off a live page on 2026-12-28: every class name is hashed now, and a
+// review thread is rendered inside the code cell of the line it annotates.
+describe("GitHub React UI with hashed class names", () => {
+  const FILE = "src/models.rs";
+  const code = (marker: string, text: string) =>
+    `<code class="diffText__zi7oZU"><span data-diff-text-marker="true">${marker}</span>` +
+    `<div data-diff-text-inner="true">${text}</div></code>`;
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <table aria-label="Diff for: ${FILE}" role="grid"><tbody>
+        <tr class="diffLineRow__K43czL">
+          <td class="newDiffLineNumber__zAip2k" data-diff-cell="line-number" data-diff-side="left" data-line-number="36">36</td>
+          <td class="diffTextCell__iDACzF" data-diff-cell="text" data-diff-side="left" data-line-number="36">${code("-", "old_name")}</td>
+          <td class="newDiffLineNumber__zAip2k" data-diff-cell="line-number" data-diff-side="right" data-line-number="36">36</td>
+          <td class="diffTextCell__iDACzF" data-diff-cell="text" data-diff-side="right" data-line-number="36">${code("+", "new_name")}<div
+            data-inline-markers="true"><div data-testid="review-thread"><div id="r1000"><div class="markdown-body">Rename this</div></div></div></div></td>
+        </tr>
+      </tbody></table>`;
+  });
+
+  it("quotes the chosen side's code, without the review thread", () => {
+    expect(textOfLines(FILE, 36, 36, document, "right")).toBe("+new_name");
+    expect(textOfLines(FILE, 36, 36, document, "left")).toBe("-old_name");
+  });
+
+  it("finds the row by side when the numbers have drifted apart", () => {
+    const row = (l: number, r: number) => `<tr>
+      <td data-diff-cell="text" data-diff-side="left" data-line-number="${l}">${code("-", `old_${l}`)}</td>
+      <td data-diff-cell="text" data-diff-side="right" data-line-number="${r}">${code("+", `new_${r}`)}</td></tr>`;
+    document.body.innerHTML = `<table aria-label="Diff for: ${FILE}"><tbody>${row(4, 5)}${row(5, 6)}</tbody></table>`;
+    expect(textOfLines(FILE, 5, 5, document, "left")).toBe("-old_5");
+    expect(textOfLines(FILE, 5, 5, document, "right")).toBe("+new_5");
+  });
+
+  it("puts a highlight's caption just before the code", () => {
+    const ctx = { root: document, nextEffectId: () => "e1" };
+    highlightLines(ctx as never, { file: FILE, start_line: 36, end_line: 36, label: "Renamed" });
+    const chip = document.querySelector(".libre-cr-label")!;
+    expect(chip.textContent).toBe("Renamed");
+    expect(chip.nextElementSibling?.tagName).toBe("CODE");
   });
 });

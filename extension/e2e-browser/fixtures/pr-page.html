@@ -1,32 +1,26 @@
 <!doctype html>
 <html lang="en">
   <head>
-  <!-- Mirrors github.com: connect-src excludes 127.0.0.1, so the content script must relay via the background worker. -->
-  <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
+    <!-- Mirrors github.com: connect-src excludes 127.0.0.1, so the content script must relay via the background worker. -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
     <meta charset="utf-8" />
     <title>foo/bar · Pull Request #1 — Libre CR fixture</title>
-    <meta
-      name="octolytics-dimension-pull_request_head_sha"
-      content="deadbeefcafe1111deadbeefcafe1111deadbeef"
-    />
     <link rel="stylesheet" href="/__fixture__/pr-page.css" />
   </head>
   <body>
-    <!-- This mirrors the GitHub PR DOM shape the extension's adapter expects.
-         Selectors that matter are kept in extension/utils/github/selectors.ts.
-         Don't rename classes without updating the adapter (or vice versa). -->
+    <!-- GitHub's classic page, trimmed from signed-out pages of BurntSushi/ripgrep
+         #3697 (an open PR from a fork) and #3502 (the rows) on 2026-12-28. Keep the
+         markup real: a fixture that mirrors our selectors hides what they miss.
+         The unit tests read this file too. -->
     <div class="gh-header">
       <h1 class="gh-header-title">
-        <span class="js-issue-title">feat: bcrypt migration</span>
+        <bdi class="js-issue-title markdown-title">feat: bcrypt migration</bdi>
       </h1>
       <div class="gh-header-meta">
-        <a class="author">octocat</a>
-        <span class="commit-ref head-ref"
-          ><span class="css-truncate-target">feature/bcrypt</span></span
-        >
-        <span class="commit-ref base-ref"
-          ><span class="css-truncate-target">main</span></span
-        >
+        <a class="author Link--secondary" href="/octocat">octocat</a> wants to merge into
+        <span title="foo/bar:main" class="commit-ref css-truncate user-select-contain expandable base-ref"><a title="foo/bar:main" class="no-underline " href="/foo/bar/tree/main"><span class="css-truncate-target">foo</span>:<span class="css-truncate-target">main</span></a></span>
+        from
+        <span title="octocat/bar:feature/bcrypt" class="commit-ref css-truncate user-select-contain expandable head-ref"><a title="octocat/bar:feature/bcrypt" class="no-underline " href="/octocat/bar/tree/feature/bcrypt"><span class="css-truncate-target">octocat</span>:<span class="css-truncate-target">feature/bcrypt</span></a></span>
       </div>
     </div>
 
@@ -37,49 +31,67 @@
       </div>
     </div>
 
-    <a id="files_tab" href="/foo/bar/pull/1/files">
-      Files changed <span class="Counter">2</span>
-    </a>
-
-    <!-- Two "files" with a handful of diff rows each. The `tr` shape mirrors
-         GitHub's split-view diff (two blob-num cells per row). The content
-         under `td.blob-code` is what `highlight_lines` decorates. -->
-    <div class="file" data-tagsearch-path="src/auth.ts">
-      <div class="file-header">src/auth.ts</div>
-      <table class="diff-table">
+    <div id="diff-84a5d130fb4cccb80f78601d140f1d5397dc0272f94cea672a8470539fcf6dc7" class="file js-file" data-file-deleted="false" data-tagsearch-path="src/auth.ts">
+      <div class="file-header" data-path="src/auth.ts">
+        src/auth.ts
+        <a href="/octocat/bar/blob/23761e53f69b7428f62b2878705ded0c6e8516da/src/auth.ts">View file</a>
+      </div>
+      <table class="diff-table js-diff-table">
+        <thead hidden><tr><th scope="col">Original file line number</th><th scope="col">Diff line number</th><th scope="col">Diff line change</th></tr></thead>
         <tbody>
-          <tr>
-            <td class="blob-num" data-line-number="10">10</td>
-            <td class="blob-num" data-line-number="10">10</td>
-            <td class="blob-code">function login(user) {</td>
+          <tr class="show-top-border">
+            <td id="diff-84a5d130fb4cccb80f78601d140f1d5397dc0272f94cea672a8470539fcf6dc7L8" data-line-number="8" class="blob-num blob-num-context js-linkable-line-number"></td>
+            <td id="diff-84a5d130fb4cccb80f78601d140f1d5397dc0272f94cea672a8470539fcf6dc7R10" data-line-number="10" class="blob-num blob-num-context js-linkable-line-number"></td>
+            <td class="blob-code blob-code-context js-file-line">
+              <span class='blob-code-inner blob-code-marker ' data-code-marker=" "><span class="pl-k">function</span> <span class="pl-en">login</span>(<span class="pl-s1">user</span>) {</span></td>
           </tr>
-          <tr>
-            <td class="blob-num" data-line-number="11">11</td>
-            <td class="blob-num" data-line-number="11">11</td>
-            <td class="blob-code">  return hashPassword(user.password);</td>
+          <tr class="show-top-border">
+            <td id="diff-84a5d130fb4cccb80f78601d140f1d5397dc0272f94cea672a8470539fcf6dc7L9" data-line-number="9" class="blob-num blob-num-deletion js-linkable-line-number"></td>
+            <td class="blob-num blob-num-deletion empty-cell"></td>
+            <td class="blob-code blob-code-deletion js-file-line">
+              <span class='blob-code-inner blob-code-marker ' data-code-marker="-">  <span class="pl-k">return</span> <span class="pl-en">md5</span>(<span class="pl-s1">user</span>.<span class="pl-c1">password</span>);</span></td>
           </tr>
-          <tr>
-            <td class="blob-num" data-line-number="12">12</td>
-            <td class="blob-num" data-line-number="12">12</td>
-            <td class="blob-code">}</td>
+          <tr class="show-top-border">
+            <td class="blob-num blob-num-addition empty-cell"></td>
+            <td id="diff-84a5d130fb4cccb80f78601d140f1d5397dc0272f94cea672a8470539fcf6dc7R11" data-line-number="11" class="blob-num blob-num-addition js-linkable-line-number"></td>
+            <td class="blob-code blob-code-addition js-file-line">
+              <span class='blob-code-inner blob-code-marker ' data-code-marker="+">  <span class="pl-k">return</span> <span class="pl-en">hashPassword</span>(<span class="pl-s1">user</span>.<span class="pl-c1">password</span>);</span></td>
+          </tr>
+          <tr class="show-top-border">
+            <td id="diff-84a5d130fb4cccb80f78601d140f1d5397dc0272f94cea672a8470539fcf6dc7L10" data-line-number="10" class="blob-num blob-num-context js-linkable-line-number"></td>
+            <td id="diff-84a5d130fb4cccb80f78601d140f1d5397dc0272f94cea672a8470539fcf6dc7R12" data-line-number="12" class="blob-num blob-num-context js-linkable-line-number"></td>
+            <td class="blob-code blob-code-context js-file-line">
+              <span class='blob-code-inner blob-code-marker ' data-code-marker=" ">}</span></td>
+          </tr>
+          <tr class="show-top-border">
+            <td id="diff-84a5d130fb4cccb80f78601d140f1d5397dc0272f94cea672a8470539fcf6dc7L11" data-line-number="11" class="blob-num blob-num-deletion js-linkable-line-number"></td>
+            <td class="blob-num blob-num-deletion empty-cell"></td>
+            <td class="blob-code blob-code-deletion js-file-line">
+              <span class='blob-code-inner blob-code-marker ' data-code-marker="-"><span class="pl-k">const</span> <span class="pl-s1">legacy</span> <span class="pl-c1">=</span> <span class="pl-s1">md5</span></span></td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <div class="file" data-tagsearch-path="src/users.ts">
-      <div class="file-header">src/users.ts</div>
-      <table class="diff-table">
+    <div id="diff-e5913cca70de3baa9860b5af30dc3cc647849c63c76161f213cf7ec3bf2b464f" class="file js-file" data-file-deleted="false" data-tagsearch-path="src/users.ts">
+      <div class="file-header" data-path="src/users.ts">
+        src/users.ts
+        <a href="/octocat/bar/blob/23761e53f69b7428f62b2878705ded0c6e8516da/src/users.ts">View file</a>
+      </div>
+      <table class="diff-table js-diff-table">
+        <thead hidden><tr><th scope="col">Original file line number</th><th scope="col">Diff line number</th><th scope="col">Diff line change</th></tr></thead>
         <tbody>
-          <tr>
-            <td class="blob-num" data-line-number="1">1</td>
-            <td class="blob-num" data-line-number="1">1</td>
-            <td class="blob-code">export interface User { id: string }</td>
+          <tr class="show-top-border">
+            <td id="diff-e5913cca70de3baa9860b5af30dc3cc647849c63c76161f213cf7ec3bf2b464fL1" data-line-number="1" class="blob-num blob-num-context js-linkable-line-number"></td>
+            <td id="diff-e5913cca70de3baa9860b5af30dc3cc647849c63c76161f213cf7ec3bf2b464fR1" data-line-number="1" class="blob-num blob-num-context js-linkable-line-number"></td>
+            <td class="blob-code blob-code-context js-file-line">
+              <span class='blob-code-inner blob-code-marker ' data-code-marker=" "><span class="pl-k">export</span> <span class="pl-k">interface</span> <span class="pl-s1">User</span> { <span class="pl-c1">id</span>: <span class="pl-c1">string</span> }</span></td>
           </tr>
-          <tr>
-            <td class="blob-num" data-line-number="2">2</td>
-            <td class="blob-num" data-line-number="2">2</td>
-            <td class="blob-code">export function findUser(id: string) {}</td>
+          <tr class="show-top-border">
+            <td class="blob-num blob-num-addition empty-cell"></td>
+            <td id="diff-e5913cca70de3baa9860b5af30dc3cc647849c63c76161f213cf7ec3bf2b464fR2" data-line-number="2" class="blob-num blob-num-addition js-linkable-line-number"></td>
+            <td class="blob-code blob-code-addition js-file-line">
+              <span class='blob-code-inner blob-code-marker ' data-code-marker="+"><span class="pl-k">export</span> <span class="pl-k">const</span> <span class="pl-s1">findUser</span> <span class="pl-c1">=</span> <span class="pl-s1">lookup</span></span></td>
           </tr>
         </tbody>
       </table>

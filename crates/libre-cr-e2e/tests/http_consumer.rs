@@ -11,9 +11,10 @@
 
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::spawned_daemon::{http_client, SpawnedDaemon};
+use common::{give_up_at, PATIENCE};
 use futures::{SinkExt, StreamExt};
 use libre_cr_common::ws_frames::ServerFrame;
 use serde_json::{json, Value};
@@ -52,6 +53,28 @@ async fn health_returns_ok() {
         body["version"].as_str().is_some_and(|s| !s.is_empty()),
         "missing version: {body}"
     );
+}
+
+/// `libre-cr doctor` warns about any other mode.
+#[cfg(unix)]
+#[tokio::test]
+async fn endpoint_file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(d) = spawn_or_skip("endpoint_file_is_private").await else {
+        return;
+    };
+    // The mode is set just after the file appears, so give it a moment.
+    let path = d.home.join(".config/libre-cr/endpoint");
+    let mut mode = 0;
+    let deadline = give_up_at();
+    while Instant::now() < deadline {
+        mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        if mode == 0o600 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("endpoint file is {mode:o}, expected 600");
 }
 
 #[tokio::test]
@@ -719,15 +742,14 @@ async fn ws_ask_streams_text_and_tool_frames() {
     )
     .await
     .expect("ws connect");
-    ws.send(Message::Text(json!({"question":"hi"}).to_string()))
+    ws.send(Message::text(json!({"question":"hi"}).to_string()))
         .await
         .unwrap();
 
     let mut saw_text = false;
     let mut saw_done = false;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while tokio::time::Instant::now() < deadline {
-        let msg = match timeout(Duration::from_secs(2), ws.next()).await {
+    loop {
+        let msg = match timeout(PATIENCE, ws.next()).await {
             Ok(Some(Ok(m))) => m,
             _ => break,
         };
@@ -777,12 +799,12 @@ async fn ws_ask_persists_turn() {
     )
     .await
     .unwrap();
-    ws.send(Message::Text(
+    ws.send(Message::text(
         json!({"question":"what is the change?"}).to_string(),
     ))
     .await
     .unwrap();
-    while let Ok(Some(Ok(msg))) = timeout(Duration::from_secs(5), ws.next()).await {
+    while let Ok(Some(Ok(msg))) = timeout(PATIENCE, ws.next()).await {
         if let Message::Text(s) = msg {
             if let Ok(ServerFrame::Done { .. }) = serde_json::from_str::<ServerFrame>(&s) {
                 break;
@@ -794,7 +816,8 @@ async fn ws_ask_persists_turn() {
     // The turn should now be in history. Poll briefly — persistence is on
     // the server task and can run after the WS closes.
     let mut got = false;
-    for _ in 0..40 {
+    let deadline = give_up_at();
+    while Instant::now() < deadline {
         let got_resp: Value = c
             .get(d.url(&format!("/v1/sessions/{sid}")))
             .bearer_auth(&d.token)
@@ -844,13 +867,14 @@ async fn ws_ask_409_on_concurrent() {
     let sid = sess["session_id"].as_str().unwrap().to_string();
     let url = d.ws_url(&format!("/v1/sessions/{sid}/ask"));
     let mut ws1 = ws_connect(&url, &d.token, true).await.unwrap();
-    ws1.send(Message::Text(json!({"question":"hold"}).to_string()))
+    ws1.send(Message::text(json!({"question":"hold"}).to_string()))
         .await
         .unwrap();
     // Wait briefly until the daemon registers the busy slot. Polling is
     // unavoidable here — there's no observable signal short of trying.
     let mut got_409 = false;
-    for _ in 0..20 {
+    let deadline = give_up_at();
+    while Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
         match ws_connect(&url, &d.token, true).await {
             Ok(_) => continue,
@@ -882,8 +906,9 @@ async fn ws_ask_cancellation_persists_partial() {
                 text: "answer".into(),
             },
         },
+        // Longer than the test waits, so only the cancellation can end the turn.
         ScriptedEvent {
-            delay_ms: 10_000,
+            delay_ms: 2 * PATIENCE.as_millis() as u64,
             event: StreamEvent::TextDelta { text: "".into() },
         },
     ];
@@ -904,20 +929,17 @@ async fn ws_ask_cancellation_persists_partial() {
     let sid = sess["session_id"].as_str().unwrap().to_string();
     let url = d.ws_url(&format!("/v1/sessions/{sid}/ask"));
     let mut ws = ws_connect(&url, &d.token, true).await.unwrap();
-    ws.send(Message::Text(json!({"question":"keep going"}).to_string()))
+    ws.send(Message::text(json!({"question":"keep going"}).to_string()))
         .await
         .unwrap();
     // Wait for at least one text frame.
     let mut saw_text = false;
-    for _ in 0..20 {
-        match timeout(Duration::from_millis(400), ws.next()).await {
-            Ok(Some(Ok(Message::Text(s)))) => {
-                if let Ok(ServerFrame::TextDelta { .. }) = serde_json::from_str::<ServerFrame>(&s) {
-                    saw_text = true;
-                    break;
-                }
+    while let Ok(Some(Ok(msg))) = timeout(PATIENCE, ws.next()).await {
+        if let Message::Text(s) = msg {
+            if let Ok(ServerFrame::TextDelta { .. }) = serde_json::from_str::<ServerFrame>(&s) {
+                saw_text = true;
+                break;
             }
-            _ => continue,
         }
     }
     assert!(saw_text, "expected text_delta before cancel");
@@ -927,7 +949,8 @@ async fn ws_ask_cancellation_persists_partial() {
     // The cancelled turn must surface in history with status=cancelled and
     // a non-empty answer prefix.
     let mut found = false;
-    for _ in 0..60 {
+    let deadline = give_up_at();
+    while Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
         let got: Value = c
             .get(d.url(&format!("/v1/sessions/{sid}")))

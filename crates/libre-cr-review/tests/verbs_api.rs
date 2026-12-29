@@ -67,7 +67,7 @@ async fn find_callers_without_symbol_yields_error_frame() {
 
     let (mut ws, _resp) = tokio_tungstenite::connect_async(req).await.unwrap();
     // No selection: find_callers requires Symbol — daemon should reject.
-    ws.send(Message::Text(
+    ws.send(Message::text(
         json!({"question":"who calls?","verb":"find_callers"}).to_string(),
     ))
     .await
@@ -114,7 +114,7 @@ async fn find_callers_with_symbol_proceeds() {
         HeaderValue::from_str(&format!("Bearer {}", h.token)).unwrap(),
     );
     let (mut ws, _resp) = tokio_tungstenite::connect_async(req).await.unwrap();
-    ws.send(Message::Text(
+    ws.send(Message::text(
         json!({
             "question":"who calls?",
             "verb":"find_callers",

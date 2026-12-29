@@ -57,9 +57,8 @@ fn b64url(bytes: &[u8]) -> String {
 
 impl Pkce {
     pub fn generate() -> Self {
-        use rand::RngCore;
         let mut raw = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut raw);
+        rand::fill(&mut raw);
         let verifier = b64url(&raw);
         Self {
             challenge: challenge_for(&verifier),

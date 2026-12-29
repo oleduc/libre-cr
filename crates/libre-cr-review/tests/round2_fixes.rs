@@ -66,7 +66,7 @@ async fn ws_connect(
 /// Run one ask over the WS and collect the streamed text until `done`.
 async fn ask_and_collect_text(h: &common::Harness, sid: &str, init: serde_json::Value) -> String {
     let mut ws = ws_connect(h, sid).await;
-    ws.send(Message::Text(init.to_string())).await.unwrap();
+    ws.send(Message::text(init.to_string())).await.unwrap();
     let mut text = String::new();
     while let Some(msg) = ws.next().await {
         let Ok(Message::Text(s)) = msg else {
@@ -286,9 +286,7 @@ async fn busy_slot_released_after_failed_init_frame() {
     let sid = create_session(&h, 9002).await;
 
     let mut ws = ws_connect(&h, &sid).await;
-    ws.send(Message::Text("this is not json".into()))
-        .await
-        .unwrap();
+    ws.send(Message::text("this is not json")).await.unwrap();
     // Drain until the server closes on us.
     while let Some(Ok(msg)) = ws.next().await {
         if matches!(msg, Message::Close(_)) {

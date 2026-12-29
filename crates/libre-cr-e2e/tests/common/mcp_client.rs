@@ -9,7 +9,6 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
@@ -50,9 +49,6 @@ pub fn code_bin_or_skip(test: &str) -> Option<PathBuf> {
     }
     b
 }
-
-/// Default per-call read timeout. Each tool call should be well under this.
-const READ_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// Minimal MCP client. One per spawned daemon. The reader is a `Mutex` so
 /// concurrent callers don't interleave bytes on stdout — calls are still
@@ -109,7 +105,7 @@ impl McpClient {
         let mut buf = String::new();
         loop {
             buf.clear();
-            let n = timeout(READ_TIMEOUT, guard.reader.read_line(&mut buf))
+            let n = timeout(super::PATIENCE, guard.reader.read_line(&mut buf))
                 .await
                 .with_context(|| format!("timeout reading response for {method}"))??;
             if n == 0 {
@@ -231,7 +227,7 @@ impl McpSocketClient {
         let mut buf = String::new();
         loop {
             buf.clear();
-            let n = timeout(READ_TIMEOUT, guard.reader.read_line(&mut buf))
+            let n = timeout(super::PATIENCE, guard.reader.read_line(&mut buf))
                 .await
                 .with_context(|| format!("timeout reading socket response for {method}"))??;
             if n == 0 {

@@ -5,6 +5,7 @@
 
 import {
   CODE_CELL_SEL,
+  codeOf,
   ensureFileRendered,
   fileContainer,
   findRow,
@@ -116,7 +117,11 @@ export function highlightLines(
           const chip = ctx.root.createElement("span");
           chip.className = "libre-cr-label";
           chip.textContent = input.label; // never innerHTML
-          cell.appendChild(chip);
+          // Before the code: it floats right, and after the code's block it
+          // would drop to a line of its own.
+          const code = codeOf(cell);
+          if (code === cell) cell.appendChild(chip);
+          else code.before(chip);
         }
       }
     }
@@ -178,6 +183,9 @@ export function annotateLine(
   return { ok: true, effect_id: effectId };
 }
 
+/** Rows flashing now, with the timer that ends each flash. */
+const flashes = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+
 /** scroll_to — scroll to the row + brief flash highlight. */
 export function scrollTo(
   ctx: PresentationContext,
@@ -197,13 +205,13 @@ export function scrollTo(
   if (!row) return { ok: false, error: "file_not_in_view", message: `no row ${input.file}:${input.line}` };
   if (mayScroll) void scrollIntoViewSettled(row, "center");
   const effectId = ctx.nextEffectId();
-  row.classList.add("libre-cr-flash");
-  row.setAttribute("data-libre-cr-effect-id", effectId);
-  row.setAttribute("data-libre-cr-tag", "flash");
-  // Auto-clear flash after a moment so the user is back to normal.
-  setTimeout(() => {
-    row.classList.remove("libre-cr-flash");
-  }, 1400);
+  // Its own attribute: the row may already be highlighted, and overwriting
+  // that tag would strip the highlight's colour and its caption's style.
+  clearTimeout(flashes.get(row));
+  row.removeAttribute("data-libre-cr-flash");
+  void row.offsetWidth; // so a second flash starts over
+  row.setAttribute("data-libre-cr-flash", "");
+  flashes.set(row, setTimeout(() => row.removeAttribute("data-libre-cr-flash"), 1400));
   return { ok: true, effect_id: effectId };
 }
 
@@ -246,7 +254,7 @@ export function clearPresentation(
       ? ["highlight"]
       : scope === "annotations"
         ? ["annotation"]
-        : ["highlight", "annotation", "flash"];
+        : ["highlight", "annotation"];
   let count = 0;
   for (const tag of tagsToClear) {
     const els = ctx.root.querySelectorAll<HTMLElement>(`[data-libre-cr-tag="${tag}"]`);
@@ -255,9 +263,8 @@ export function clearPresentation(
         // Annotation rows are elements *we* inserted — removal is correct.
         el.parentNode?.removeChild(el);
       } else {
-        // Highlight and flash tags sit on GitHub's own rows: only strip the
-        // markers/classes, never remove the row (a flash-tagged row used to
-        // be deleted here, taking the diff line with it).
+        // Highlights sit on GitHub's own rows: only strip the markers and
+        // classes, never remove the row.
         el.removeAttribute("data-libre-cr-effect-id");
         el.removeAttribute("data-libre-cr-tag");
         el.removeAttribute("data-libre-cr-color");
@@ -265,7 +272,6 @@ export function clearPresentation(
         el.querySelectorAll(".libre-cr-label").forEach((c) => c.remove());
         el.classList.remove(
           "libre-cr-effect",
-          "libre-cr-flash",
           ...Array.from(el.classList).filter((c) => c.startsWith("libre-cr-hl-")),
         );
       }
