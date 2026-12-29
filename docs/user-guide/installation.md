@@ -86,21 +86,22 @@ With the daemon running:
 libre-cr pair
 ```
 
-This asks the **running** daemon to mint a one-time pairing code and prints it:
+This asks the **running** daemon to mint a one-time pairing code, and prints it with the daemon's address:
 
 ```
+Endpoint:     http://127.0.0.1:54321
 Pairing code: 483-291
 ```
 
 Then, in the browser:
 
-1. Open the extension's options page (toolbar icon → *Pair extension*, or right-click the icon → Options).
-2. Enter the **endpoint** printed by `libre-cr start` (also stored in `~/.config/libre-cr/endpoint`) — the pre-filled `http://127.0.0.1:8765` is only a placeholder; your actual port differs.
-3. Paste the pairing code and click *Pair*.
+1. Open the extension's settings: toolbar icon → *Set up*.
+2. Enter the **endpoint** and the **pairing code**. The pre-filled `http://127.0.0.1:8765` is only a placeholder; your actual port differs.
+3. Click *Pair*. The rest of the settings shows up, starting with the [model](configuration.md#picking-a-model). A PR page that was already open carries on by itself.
 
-The code is single-use, expires after ~5 minutes, and is only valid while the daemon is running. On success the daemon hands the extension its bearer token and permanently allowlists the extension's origin for CORS (persisted into `review.toml` automatically — see [Configuration](configuration.md#extension_origin-and-cors)).
+The code is single-use, expires after 15 minutes, and is only valid while the daemon is running. On success the daemon hands the extension its bearer token and permanently allowlists the extension's origin for CORS (persisted into `review.toml` automatically — see [Configuration](configuration.md#extension_origin-and-cors)).
 
-The options page also understands a pairing deep-link (`options.html#pair?endpoint=…&code=…&auto=1`) that pre-fills or auto-completes the form; manual paste always works.
+The settings page also understands a pairing deep-link (`options.html#pair?endpoint=…&code=…&auto=1`) that pre-fills or auto-completes the form; manual paste always works.
 
 ## 5. Verify
 

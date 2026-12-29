@@ -34,7 +34,7 @@ pub struct TurnContext {
     pub router: ToolRouter,
     pub store: Store,
     /// Every tunable that shapes the turn, straight from `[limits]` in
-    /// review.toml (editable from the extension's options page).
+    /// review.toml (editable from the extension's settings page).
     pub limits: Limits,
     pub global_instructions: String,
 }

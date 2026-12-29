@@ -1,4 +1,4 @@
-// Pair the extension without going through its options page, which
+// Pair the extension without going through its settings page, which
 // `pairing.spec.ts` covers.
 
 import type { launchWithExtension } from "./browser";

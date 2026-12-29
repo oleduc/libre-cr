@@ -17,10 +17,22 @@ const VERBS = [
     id: "explain",
     label: "Explain",
     required_selection: "file" as const,
-    description: "",
+    description: "What does this do?",
     suggested_tools: [],
   },
 ];
+
+const actionsReady = () =>
+  waitFor(() => {
+    const button = screen.getByTestId<HTMLButtonElement>("open-actions");
+    expect(button.disabled).toBe(false);
+    return button;
+  });
+
+async function openActions(): Promise<HTMLElement[]> {
+  fireEvent.click(await actionsReady());
+  return screen.findAllByRole("menuitem");
+}
 
 function mockClient(): DaemonClient {
   const fetchFn = vi.fn().mockImplementation((url: string) => {
@@ -84,7 +96,7 @@ describe("ChatPanel", () => {
         onClose={() => {}}
       />,
     );
-    await screen.findByText("Explain");
+    await actionsReady();
     const hidden = () => document.documentElement.classList.contains("libre-cr-hide-labels");
     fireEvent.click(screen.getByTestId("open-menu"));
     fireEvent.click(await screen.findByTestId("toggle-captions"));
@@ -94,23 +106,24 @@ describe("ChatPanel", () => {
     expect(hidden()).toBe(false);
   });
 
-  it("renders verbs from /v1/verbs and disables ones the selection doesn't satisfy", async () => {
+  it("lists the actions of /v1/verbs, and says what one still needs", async () => {
     const client = mockClient();
     render(
       <ChatPanel
         client={client}
         sessionId="s"
         prSlug="x/y#1"
-        selection={null}
+        selection={{ kind: "line", file: "src/a.ts", line: 7 }}
         onClearSelection={() => {}}
         onClose={() => {}}
       />,
     );
-    // Verbs are async; wait for them.
-    const findCallers = await screen.findByText("Find callers");
-    const explain = await screen.findByText("Explain");
-    expect((findCallers as HTMLButtonElement).disabled).toBe(true);
-    expect((explain as HTMLButtonElement).disabled).toBe(true);
+    const actions = await openActions();
+    expect(actions.map((a) => a.textContent)).toEqual([
+      "Find callersCmd/Ctrl-click a name in the diff first",
+      "ExplainWhat does this do?",
+    ]);
+    expect(actions.map((a) => a.getAttribute("aria-disabled"))).toEqual(["true", null]);
   });
 
   it("shows selection label when a selection is present", async () => {
@@ -167,7 +180,7 @@ describe("ChatPanel conversation", () => {
       selection,
       initialMessages: [answer([text("an earlier answer")], { key: "t_0", id: "t_0" })],
     });
-    await screen.findByText("Explain"); // verbs loaded → panel settled
+    await actionsReady();
 
     const ws = await askOnce("why?");
     expect(ws.url).toContain("/v1/sessions/s/chat");
@@ -189,7 +202,7 @@ describe("ChatPanel conversation", () => {
 
   it("Stop ends the answer, keeps what it wrote and frees the box", async () => {
     mount();
-    await screen.findByText("Explain");
+    await actionsReady();
     const ws = await askOnce("explain");
     await receive(ws, { type: "text_delta", text: "So far" });
     fireEvent.click(screen.getByLabelText("Stop"));
@@ -202,7 +215,7 @@ describe("ChatPanel conversation", () => {
 
   it("says what it is waiting for, and sums it up once the answer goes on", async () => {
     mount();
-    await screen.findByText("Explain");
+    await actionsReady();
     const ws = await askOnce("why?");
     const working = () => screen.queryByTestId("working")?.textContent;
     expect(working()).toBe("Thinking…");
@@ -222,7 +235,7 @@ describe("ChatPanel conversation", () => {
 
   it("lets the next message be written, not sent, while an answer comes in", async () => {
     mount();
-    await screen.findByText("Explain");
+    await actionsReady();
     const ws = await askOnce("one");
     const box = screen.getByLabelText("Message") as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "two" } });
@@ -245,7 +258,7 @@ describe("ChatPanel conversation", () => {
       onClose: () => {},
     };
     const { rerender } = render(<ChatPanel {...props} open />);
-    await screen.findByText("Explain");
+    await actionsReady();
     const ws = await askOnce("one");
     rerender(<ChatPanel {...props} open={false} />);
     await receive(ws, done("Because."));
@@ -256,7 +269,7 @@ describe("ChatPanel conversation", () => {
 
   it("shows a refused message as failed, and a later one still goes out", async () => {
     mount();
-    await screen.findByText("Explain");
+    await actionsReady();
     const ws = await askOnce("one");
     await receive(ws, { type: "error", message: "not now", recoverable: false });
     expect(screen.getByText("not now")).toBeTruthy();

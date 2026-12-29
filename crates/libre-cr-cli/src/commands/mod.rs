@@ -1,6 +1,5 @@
 //! One module per CLI subcommand. Each exposes `pub async fn run(...) -> Result<()>`.
 
-pub mod config;
 pub mod doctor;
 pub mod logs;
 pub mod pair;

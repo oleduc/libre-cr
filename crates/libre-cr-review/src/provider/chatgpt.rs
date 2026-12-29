@@ -85,7 +85,7 @@ impl ChatGptProvider {
     }
 
     /// A valid access token, refreshing when it is close to expiry. Returns
-    /// `ProviderUnauthorized` when the user is signed out, which the config UI
+    /// `ProviderUnauthorized` when the user is signed out, which the settings page
     /// renders as "signed out" rather than as a provider fault.
     async fn access(&self) -> Result<Tokens> {
         let mut guard = self.tokens.lock().await;

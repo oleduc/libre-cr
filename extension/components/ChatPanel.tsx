@@ -10,6 +10,7 @@ import {
   RouteIcon,
   ScanTextIcon,
   ShareIcon,
+  SettingsIcon,
   SparklesIcon,
   TriangleAlertIcon,
   XIcon,
@@ -38,6 +39,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { Message, NoteSeverity } from "../utils/chat";
 import type { DaemonClient } from "../utils/daemon/client";
 import type { VerbDescriptor } from "../utils/daemon/frames";
+import { openSettings } from "../utils/open-settings";
 import { getKey, setKey } from "../utils/daemon/storage";
 import type { Selection } from "../utils/selection";
 import { Composer } from "./Composer";
@@ -94,7 +96,7 @@ export function ChatPanel(props: ChatPanelProps) {
     client
       .getVerbs()
       .then((v) => !cancelled && setVerbs(v))
-      .catch((e: Error) => !cancelled && setError(`Failed to load verbs: ${e.message}`));
+      .catch((e: Error) => !cancelled && setError(`Could not load the actions: ${e.message}`));
     return () => {
       cancelled = true;
     };
@@ -171,6 +173,10 @@ export function ChatPanel(props: ChatPanelProps) {
                 </DropdownMenuItem>
               </>
             ) : null}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem data-testid="open-settings" onClick={openSettings}>
+              <SettingsIcon /> Settings
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </TitleBar>
@@ -192,7 +198,7 @@ export function ChatPanel(props: ChatPanelProps) {
           action="Got it"
           onAction={dismissFirstPair}
         >
-          Paired! Pick an action below, or write a message.
+          Paired! Write a message, or pick one under Actions.
         </Notice>
       ) : null}
       {props.warnings?.length ? (

@@ -22,7 +22,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
 import { copyToClipboard } from "../utils/clipboard";
 import type { DaemonClient } from "../utils/daemon/client";
-import { Callout } from "./Message";
+import { Callout } from "./Callout";
 
 export type ExportContent = "notes_only" | "notes_plus_context" | "full_transcript";
 export type ExportFormatChoice = "markdown" | "github_review";

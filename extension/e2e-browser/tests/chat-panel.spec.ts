@@ -44,7 +44,7 @@ test.describe("Q&A panel", () => {
     await daemon?.kill();
   });
 
-  test("panel reaches ready and loads verbs from /v1/verbs", async () => {
+  test("panel reaches ready and lists the actions of /v1/verbs", async () => {
     const browser = await launchWithExtension();
     try {
       await injectAuth(browser, daemon);
@@ -57,7 +57,8 @@ test.describe("Q&A panel", () => {
       await panel.getByTestId("launcher").click();
 
       // The daemon's `/v1/verbs`.
-      await expect(panel.getByTestId("verbs").getByRole("button")).toHaveCount(5);
+      await panel.getByTestId("open-actions").click();
+      await expect(panel.getByRole("menuitem")).toHaveCount(5);
     } finally {
       await browser.context.close();
     }

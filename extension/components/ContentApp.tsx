@@ -1,7 +1,7 @@
 // Top-level React component mounted into the Shadow DOM.
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { CircleAlertIcon, PlugIcon } from "lucide-react";
+import { CircleAlertIcon, PlugIcon, SettingsIcon } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
@@ -11,10 +11,11 @@ import { type Message, fromHistory } from "../utils/chat";
 import { DaemonClient, DaemonError } from "../utils/daemon/client";
 import { protocolProblem } from "../utils/daemon/protocol";
 import { daemonFetch } from "../utils/daemon/proxy";
-import { getDaemonAuth, getKey } from "../utils/daemon/storage";
+import { getDaemonAuth, watchKeys } from "../utils/daemon/storage";
 import { type ScrapeOutput, fetchComments, fetchPage, scrapePr } from "../utils/github/scrape";
 import type { Selection } from "../utils/selection";
-import { type Theme, currentTheme, watchTheme } from "../utils/theme";
+import { openSettings } from "../utils/open-settings";
+import { useTheme } from "../utils/use-theme";
 import { ChatPanel } from "./ChatPanel";
 import { PortalContainer } from "./portal";
 import { SelectionLayer } from "./SelectionLayer";
@@ -162,6 +163,12 @@ export function ContentApp({ prUrl, movedHere = false }: ContentAppProps) {
     };
   }, [runSetup]);
 
+  // Paired, paired anew or unpaired in the settings meanwhile.
+  useEffect(
+    () => watchKeys(["daemon.endpoint", "daemon.token"], () => void runSetup(() => false)),
+    [runSetup],
+  );
+
   // What the page is telling us about itself, so a re-scan can be judged
   // rather than guessed at. The base branch is the field the daemon needs to
   // compute a diff at all.
@@ -279,25 +286,6 @@ export function ContentApp({ prUrl, movedHere = false }: ContentAppProps) {
   );
 }
 
-function useTheme(): Theme {
-  const [theme, setTheme] = useState(() => currentTheme(undefined));
-  useEffect(() => {
-    let stop = () => {};
-    let cancelled = false;
-    void getKey("ui.theme_override").then((override) => {
-      if (cancelled) return;
-      const update = () => setTheme(currentTheme(override));
-      update();
-      stop = watchTheme(update);
-    });
-    return () => {
-      cancelled = true;
-      stop();
-    };
-  }, []);
-  return theme;
-}
-
 /** The button that opens the panel. */
 function Launcher({
   hidden,
@@ -345,7 +333,10 @@ function SetupStatus({
     case "not_paired":
       return (
         <Status icon={<PlugIcon />} title="Not paired with a local daemon">
-          Open the extension options to pair, then reload this page.
+          <p>Pair this extension with the daemon in the settings. This panel then carries on.</p>
+          <Button className="mt-3" onClick={openSettings}>
+            <SettingsIcon /> Open settings
+          </Button>
         </Status>
       );
     case "preparing":

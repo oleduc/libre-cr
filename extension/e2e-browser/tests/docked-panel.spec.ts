@@ -30,7 +30,7 @@ test("the docked panel shares the window with the page, on every PR", async () =
     const fullWidth = await bodyRight();
 
     await root.getByTestId("launcher").click();
-    await expect(root.getByTestId("verbs")).toBeVisible();
+    await expect(root.getByTestId("open-actions")).toBeVisible();
     expect(await bodyRight()).toBe(fullWidth); // floating: over the page
 
     await root.getByTestId("toggle-dock").click();
@@ -111,7 +111,7 @@ test("docking keeps the line being read in place", async () => {
     await page.goto(DIFF_PAGES.changes);
     const root = page.locator("#libre-cr-root");
     await root.getByTestId("launcher").click();
-    await expect(root.getByTestId("verbs")).toBeVisible();
+    await expect(root.getByTestId("open-actions")).toBeVisible();
 
     // Text that wraps differently at each width, above the line being read.
     await page.evaluate(() => {

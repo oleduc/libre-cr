@@ -63,11 +63,10 @@ libre-cr start            # runs in the foreground; use a second terminal below
 #    "Load unpacked" → extension/.output/chrome-mv3/
 
 # 4. Pair (second terminal)
-libre-cr pair             # prints a one-time code; paste it in the
-                          # extension's options page with the endpoint
+libre-cr pair             # prints an endpoint and a one-time code; enter
+                          # both in the extension's settings
 
-# 5. Configure your LLM key
-libre-cr config           # opens the daemon's config UI in your browser
+# 5. Pick your model, in the same settings page
 ```
 
 Open any GitHub PR, click the floating **CR** button, select some code, and

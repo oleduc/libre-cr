@@ -21,7 +21,7 @@ If `libre-cr-code` is "an MCP server for any repo," `libre-cr-review` is "the as
 
 ## HTTP / WebSocket API (Extension Transport)
 
-All endpoints except `POST /v1/pair` (code redemption — how the extension obtains a token; rate-limited), `GET /v1/health` and `GET /config-ui` (the static page; the JSON calls it makes are authenticated with the token from its own query string) require `Authorization: Bearer <token>`. CORS is permissive (`*`): the bearer token is the security boundary, and a content script's requests carry the page origin (`https://github.com`), not the extension's, so an origin allowlist cannot work. All responses are JSON unless noted.
+All endpoints except `POST /v1/pair` (code redemption — how the extension obtains a token; rate-limited) and `GET /v1/health` require `Authorization: Bearer <token>`. CORS is permissive (`*`): the bearer token is the security boundary, and a content script's requests carry the page origin (`https://github.com`), not the extension's, so an origin allowlist cannot work. All responses are JSON unless noted.
 
 ### Sessions
 
@@ -109,11 +109,11 @@ Parts are in the order they happened, so an answer's text and its tool calls int
 
 ### Config
 
-- **`GET /v1/config`** — non-sensitive config (provider kind, model, max_tokens, temperature, endpoint, limits, global instructions, mcp_server flags). API key is never returned.
-- **`POST /v1/config`** — update provider config from the daemon's own config web UI (NOT the extension; see "Configuration UI" below). The body is a partial `{ provider: { kind?, model?, max_tokens?, temperature?, endpoint?, api_key? } }` patch; a plaintext `api_key` is encrypted before it lands in the config. The route is transactional: it builds a candidate config, *proves a provider constructs from it* (so a typo'd `kind` is rejected with `400` before anything changes), atomically persists `review.toml`, then commits and hot-swaps the running provider. A failed disk write is a `500` with nothing applied — never a silent `{ok:true}` that evaporates on restart. **Provider changes take effect immediately, with no daemon restart** (the running provider is held behind a swappable cell that this route updates).
+- **`GET /v1/config`** — non-sensitive config (provider kind, model, max_tokens, temperature, endpoint, limits, global instructions, mcp_server flags). The API key is never returned; `provider.has_api_key` says whether one is stored.
+- **`POST /v1/config`** — update the config from the extension's settings page (see § Settings below). The body is a partial `{ provider: { kind?, model?, max_tokens?, temperature?, endpoint?, api_key? }, limits: { … }, global_instructions: { text } }` patch; what it doesn't mention stays. Instructions are at most 20,000 characters. An empty `api_key` clears the stored one; a plaintext `api_key` is encrypted before it lands in the config. The route is transactional: it builds a candidate config, *proves a provider constructs from it* (so a typo'd `kind` is rejected with `400` before anything changes), atomically persists `review.toml`, then commits and hot-swaps the running provider. A failed disk write is a `500` with nothing applied — never a silent `{ok:true}` that evaporates on restart. **Provider changes take effect immediately, with no daemon restart** (the running provider is held behind a swappable cell that this route updates).
 - **`POST /v1/config/validate`** — validate a provider. With no body it validates the *currently-stored* provider; with a provider patch body it validates that candidate. Either way it builds the provider fresh and calls `validate()` — never the stale startup snapshot.
-- **`POST /v1/provider/models`** — list the models offered by a *candidate* provider. The body is a provider patch (same shape as `POST /v1/config`); the daemon applies it to a clone of the current config, builds an ephemeral provider, and returns `{ models: [{ id, display_name? }] }`. Nothing is persisted. Lets the config UI populate a model dropdown for a new provider+key before saving. Providers opt in; ones that don't support listing return a validation error.
-- **`GET /v1/provider/detected`** → `{ anthropic, openai }`. Reports which ambient env vars (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) are set in the daemon's environment so the config UI can offer a "leave the key blank" path.
+- **`POST /v1/provider/models`** — list the models offered by a *candidate* provider. The body is a provider patch (same shape as `POST /v1/config`); the daemon applies it to a clone of the current config, builds an ephemeral provider, and returns `{ models: [{ id, display_name? }] }`. Nothing is persisted. Lets the settings page list the models for a new provider+key before saving, which is also its check that they work. The stored key is only used for the endpoint it was saved with. Providers opt in; ones that don't support listing return a validation error.
+- **`GET /v1/provider/detected`** → `{ anthropic, openai }`. Reports which ambient env vars (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) are set in the daemon's environment so the settings page can say that no key is needed.
 
 ### Health
 
@@ -129,10 +129,6 @@ Parts are in the order they happened, so an answer's text and its tool calls int
 
 - **`GET /v1/search?q=&limit=`** — cross-session full-text search over the conversation history (SQLite FTS5). Returns `{ results: [{ session_id, pr_url, message_id, snippet, score }] }`.
 - **`GET /v1/verbs`** — the investigation-verb catalog as `[{ id, label, required_selection, description, suggested_tools }]`. See `06-investigation-verbs.md`.
-
-### Configuration UI
-
-- **`GET /config-ui`** — a self-contained static HTML configuration page (no templating). It reads its bearer token from `?token=` and posts to `/v1/config`, fetches `/v1/provider/models` and `/v1/provider/detected`. See § Configuration UI below.
 
 ## MCP Server Surface (External Clients)
 
@@ -407,10 +403,9 @@ returns a `ProviderCapabilities` saying which of the provider block's fields it
 actually reads; the default supports everything, so a provider opts *out* of
 what it ignores and forgetting to declare leaves fields editable rather than
 silently greying them out. `GET /v1/provider/capabilities` returns the map for
-every kind, and the config UI **hides** the rest rather than greying it out: a
+every kind, and the settings page **hides** the rest rather than greying it out: a
 disabled input still reads as a setting that exists and is merely unavailable,
-while these simply do not apply. One line names what is not shown, so nothing
-disappears without explanation.
+while these simply do not apply.
 
 | Provider | Ignores |
 |---|---|
@@ -421,7 +416,7 @@ disappears without explanation.
 **Model capabilities are the provider's to report.** `list_models` is the only
 place that knows how a given API describes its models, and `ModelInfo` is the
 shape every provider answers in — so a new provider implements one method and
-everything downstream (the config UI's picker, cap sizing) works without
+everything downstream (the settings page's picker, cap sizing) works without
 knowing which provider it is talking to. `context_tokens` is `None` where an
 API does not state a window; it is never inferred from a model id.
 
@@ -436,8 +431,8 @@ API does not state a window; it is never inferred from a model id.
 may *emit in one answer* and is sent to the API as such. `context_tokens` is
 the window holding input and output together — sending it as `max_tokens` is
 rejected by most APIs. The `[limits]` character caps bound what *we* feed in.
-The config UI labels the field "Max tokens (per answer)" for that reason and
-takes a model's stated output ceiling as the input's `max`.
+The settings page calls the field "Longest answer" for that reason, and
+names a model's stated output ceiling next to it.
 
 Picking a model fills in a **derived suggestion**, not that ceiling —
 `config::suggested_max_tokens(context_tokens, max_output_tokens)`, returned by
@@ -507,14 +502,14 @@ CLI performs, with the same public client id.
 **Personal use, and gated as such.** Every client that implements this flow
 states it is for personal development use, not for hosted or multi-user
 services, and libre-cr is a tool other people install. So: the kind is never a
-default, it is selected explicitly in the config UI, and the UI says in one
+default, it is selected explicitly in the settings page, and the UI says in one
 line that it spends the user's own subscription and is intended for personal
 use. No fallback ever selects it, and nothing about it is enabled by
 installing libre-cr.
 
 ### Sign-in
 
-PKCE authorization-code flow, driven from the config UI:
+PKCE authorization-code flow, driven from the settings page:
 
 | Step | What happens |
 |---|---|
@@ -769,32 +764,25 @@ model's context window, and the same PR can produce wildly different tool
 output. One `get_pr_diff` without `paths` measured 589,499 chars (~168k tokens)
 on a real PR — over half of a 262k-token context in a single tool result.
 
-## Configuration UI
+## Settings
 
-The extension does **not** edit daemon config — not the provider, not the API key, and not the `[limits]` caps. Two reasons: (a) the work happens in the daemon, so its settings belong there; (b) the extension's options page is a leaky abstraction across multiple PR-review surfaces, and splitting config across two editors is the same leak twice.
+The daemon owns its config, and the extension's settings page is the one editor for it (`05-browser-extension.md` § Settings Page). There used to be two: a page served by the daemon for the provider and the limits, and the extension's for pairing and the theme. The reviewer had to know which was where, and only one of them could look like the product. The daemon keeps what a page can't be trusted with: it validates every value, encrypts the key and never returns it.
 
-The daemon serves a minimal config UI at `http://127.0.0.1:<port>/config-ui` — a self-contained static HTML page, no templating. It reads its bearer token from the `?token=` query parameter (the wrapper's `libre-cr config` and the extension popup both open the URL with the token already appended) and attaches it as `Authorization: Bearer` on the JSON calls it makes. The token only ever appears in the URL the user already trusts to launch the daemon; it is never baked into stored markup.
+**The stored key is bound to where it was saved for.** A key is only ever sent to the kind and endpoint it was saved with. The page sends an empty `api_key` whenever the form names another, both when it lists models and when it saves, so changing the endpoint can't hand the old key to a new server.
 
-Selecting the `chatgpt` kind swaps the API-key field for a **Sign in with ChatGPT** button and a status line (signed in as, or signed out), driven by the two endpoints in § ChatGPT subscription provider. The same one-line notice about personal use lives next to it.
+**Changing the kind clears the fields that belonged to the previous one**: endpoint, model, key. A leftover endpoint is not a harmless default: it silently points the new provider at the old provider's server.
 
-Changing the provider kind clears the fields that belonged to the previous one — endpoint, model, the fetched model list, the key field. A leftover endpoint is not a harmless default: it silently points the new provider at the old provider's server.
+**Limits follow the model.** `GET /v1/limits/derive?context_tokens=N` returns the answer length and the character caps that suit a window. Picking a model whose window is known fills them into the form, and the page says so. It writes nothing: they reach `review.toml` when the form is saved.
 
-The limits fieldset offers **Size these to the model**: `GET /v1/limits/derive?context_tokens=N` returns the four character caps that suit that window, and the button fills them into the form. It is enabled only when the selected model reported a window, it asks for confirmation first because it overwrites values the user may have tuned, and — like every other control on the page — it writes nothing. The caps reach `review.toml` when the form is saved, never before.
+The division itself (`config::derive_limits`) is provider-agnostic: what a model's window *is* comes from the provider, how a window is divided into caps is one policy shared by all of them. Characters per token is stated explicitly (3.5, source code being denser than prose) rather than buried, and the fractions are the ones the hand-tuned defaults already imply at a 262k window — so applying it to an existing setup reproduces roughly what is configured rather than silently re-tuning it. Floors keep a small window from producing caps the agent loop cannot make progress under.
 
-The division itself (`config::derive_limits`) is provider-agnostic: what a model's window *is* comes from the provider, how a window is divided into caps is one policy shared by all of them. Characters per token is stated explicitly (3.5, source code being denser than prose) rather than buried, and the fractions are the ones the hand-tuned defaults already imply at a 262k window — so pressing it on an existing setup reproduces roughly what is configured rather than silently re-tuning it. Floors keep a small window from producing caps the agent loop cannot make progress under.
-
-That page is where both editable config blocks live: the provider settings **and** the `[limits]` context caps, in one form with one Save. It reads both from `GET /v1/config` and sends a `provider` and a `limits` patch to `POST /v1/config`. The `limits` patch is partial — unmentioned caps are left alone — and every value is range-checked, so a zero cap answers 400 with the reason rather than storing a config that hands the model empty tool results.
-
-The page lets the user set provider kind, model, max tokens, temperature, endpoint, and API key (posted to `POST /v1/config`). Two conveniences ride the supporting routes:
-
-- A **"Fetch models"** button calls `POST /v1/provider/models` with the in-progress provider+key and populates a model dropdown (for `anthropic`), so the user can pick a model rather than typing an id. The free-text model field stays the source of truth; the dropdown just copies into it.
-- On load it calls `GET /v1/provider/detected` and shows a hint when an ambient credential is available ("`ANTHROPIC_API_KEY` detected — leave the key blank to use it").
+The `limits` patch is partial — unmentioned caps are left alone — and every value is range-checked, so a zero cap answers 400 with the reason rather than storing a config that hands the model empty tool results.
 
 Pairing flow (first run):
 
 1. User installs extension and runs the daemon via `libre-cr start` (instructions in `08-distribution.md`).
 2. The user runs `libre-cr pair`, which issues a one-time code through the running daemon (`POST /v1/pair/issue`).
-3. Extension's options page accepts the pairing code (typed, or pre-filled from a pairing deep-link). On submit it hits `POST /v1/pair` with the code and its origin, and receives `{ token, extension_origin }`.
+3. The extension's settings page accepts the pairing code (typed, or pre-filled from a pairing deep-link). On submit it hits `POST /v1/pair` with the code and its origin, and receives `{ token, extension_origin }`.
 4. Daemon persists the extension's origin to `review.toml` (diagnostics only — CORS does not key on it). Subsequent requests are authenticated by the bearer token alone; the recorded origin is never enforced.
 
 ## Concurrency and Cancellation
@@ -825,7 +813,7 @@ Categories:
 | `unauthorized` | Bad/missing token | Re-pair prompt |
 | `origin_rejected` | reserved (origin checks removed; CORS is `*`) | — |
 | `code_daemon_unavailable` | Child crashed, restart pending | Show banner, allow retry |
-| `provider_unauthorized` | LLM key bad | Link to config UI |
+| `provider_unauthorized` | LLM key bad | Show the error; the settings page says whether a new key works |
 | `provider_rate_limited` | 429 | Show toast, retry after delay |
 | `provider_timeout` | 120 s elapsed | Allow retry |
 | `worktree_pending` | Worktree not ready yet | Spinner; auto-retry |

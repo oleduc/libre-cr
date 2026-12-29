@@ -79,31 +79,18 @@ The daemon's CORS is `*`; the bearer token is the security boundary. The browser
 ## First-Run Pairing
 
 ```
-1. User installs extension. Opens any PR page.
+1. User installs the extension and opens a PR page.
 2. Content script tries to read endpoint + token from browser.storage.local.
-3. Not found → mount a "Not paired" banner in the floating widget.
-4. User clicks "Pair with daemon" → options page opens.
-5. Options page:
-     • Shows command to start daemon if not running:
-         brew install libre-cr   # see distribution spec
-         libre-cr start
-     • Shows pairing flow: "Run `libre-cr pair` and paste the code below"
-     • One-time pairing code field.
-6. User submits code. Extension POSTs to http://127.0.0.1:<discovered port>/v1/pair
-   with the code. (Port discovered by trying a small set of conventional ports +
-   reading ~/.config/libre-cr/endpoint via a "open the file" download dance, or
-   via a manual paste of "endpoint URL" if filesystem access isn't workable.)
-7. Daemon responds with the bearer token and confirms the extension origin.
-8. Extension persists endpoint + token in browser.storage.local.
-9. Banner clears; Q&A panel becomes available.
+3. Not found → the panel says "Not paired", with a button to the settings page.
+4. The user runs `libre-cr pair`, which prints the daemon's endpoint and a
+   one-time code, and enters both.
+5. The extension POSTs the code to <endpoint>/v1/pair. The daemon answers with
+   the bearer token and records the extension's origin.
+6. The extension stores endpoint + token in browser.storage.local.
+7. The open panel notices the pairing and carries on, without a reload.
 ```
 
-The "extension reads the endpoint file" step is the awkward part. Two options:
-
-- **A: Manual paste.** Daemon prints the endpoint URL to its console / config UI. User pastes it into the extension's pairing screen alongside the pairing code.
-- **B: Bridge via a small launcher page.** Daemon's config UI (running on its own port) generates a deep link like `<extension-id>://pair?endpoint=...&code=...` that the user opens. The extension's options page handles the deep link and completes pairing automatically.
-
-We default to **B**, fall back to **A** when **B** isn't workable. Manual paste is always available as the "I know what I'm doing" path.
+The settings page also takes a deep link, `#pair?endpoint=<url>&code=<code>[&auto=1]`: the parser reads `location.hash` (not the query string) and requires the `pair` prefix. It fills in the form, and sends it without interaction only when `auto=1` is present and the browser isn't paired yet.
 
 ## Content Script Lifecycle
 
@@ -333,7 +320,7 @@ Behavior:
 - **Waiting is visible and specific.** The message appears at once, then a shimmering status names what the assistant is doing ("Reading `auth.ts`…"). When the answer goes on, it folds into "Used N tools", which opens to the calls, their input and the start of their results. The reviewer should *want* to look there when they're skeptical.
 - **The view follows the answer** until the reviewer scrolls up; a button goes back to the end. Text arrives in bursts and is revealed at an even pace.
 - **Notes** look distinct: a bordered card with the severity.
-- **Verbs** are buttons. Clicking one immediately runs the verb against the current selection. It is sent as a message with the verb's name as its text.
+- **Verbs** are in the **Actions** menu of the message box, each with a line that says what it does, or what to select first. Picking one immediately runs it against the current selection. It is sent as a message with the verb's name as its text.
 - **Message box**: Enter sends, Shift-Enter adds a line, and it grows with the text. Each message is a new WS connection (per `04-review-daemon.md`). While an answer is being written the send button is **Stop**: it ends the answer there and keeps what was written.
 - **Closing hides.** The conversation, and an answer in progress, go on behind the CR button. Effects on the diff are cleared.
 - **Motion** is short (200–300 ms) and off for people who ask their system for less.
@@ -413,7 +400,7 @@ Effects are cleared on:
 
 A bar above the message box shows the count of currently-applied effects, the tour and a clear button.
 
-Settings (options page) for presentation behavior:
+Settings for presentation behavior (*not built*, see § Settings Page):
 - Auto-clear on new question (default: on).
 - Allow `open_link` to new tab (default: on).
 - Allow `open_link` to embedded panel (default: off).
@@ -430,9 +417,6 @@ Settings (options page) for presentation behavior:
 | `ui.panel_position` | `{ x, y, width, height }` per `pr_url` | Persisted floating widget geometry |
 | `ui.panel_dock` | `{ docked, width }` | Docked mode, one setting for every PR |
 | `session.presentations_muted` | `Record<session_id, bool>` | Whether answers may not mark the diff, per session |
-| `ui.protocol_mismatch` | `{ at, daemon, extension }` or absent | Set by the soft protocol-version check; surfaced in Options diagnostics |
-| `ui.last_daemon_error` | `{ at, message }` | Most recent daemon failure, for Options diagnostics |
-| `ui.last_daemon_ok_at` | epoch ms | Last successful daemon call |
 | `ui.diff_change_dismissed` | per `pr_url` | Suppresses the repeat "the diff changed" notice |
 | `onboarding.first_pair_seen` | bool | Gates the one-time post-pairing hint |
 
@@ -444,32 +428,42 @@ Thin relay for the content script's daemon traffic (see § Transport from a Cont
 
 - `libre-cr/fetch` message → performs the HTTP request, answers `{status, statusText, headers, body}`.
 - `libre-cr/ws` port → owns the WebSocket for one ask turn, relays frames both ways; closes the socket when the port disconnects.
+- `libre-cr/open-settings` message → opens the settings page, which a content script can't.
 - Lifecycle: an open port / active WebSocket keeps the worker alive for the turn; otherwise it can sleep.
 
 ## Popup
 
 The extension popup (toolbar icon) shows:
 
-- Daemon status (connected / not paired / unreachable).
-- A list of recent sessions across all PRs (top 5).
-- A "Configure daemon" link → opens the daemon's config UI in a new tab, with the bearer token appended as `?token=` (`<endpoint>/config-ui?token=<token>`) so the page can authenticate its JSON calls without a separate login.
-- A "Pair extension" button → opens the extension's options page.
+- Whether the daemon is connected, and what to do if it isn't.
+- The six most recent PRs.
+- Search over all conversations and notes.
+- A button to the settings page.
 
 Useful for jumping back to a PR you reviewed yesterday without having to navigate GitHub.
 
-## Options Page
+## Settings Page
 
-- **Daemon pairing** (endpoint + token). Accepts a typed pairing code and also handles pairing **deep-links** of the form `#pair?endpoint=<url>&code=<code>[&auto=1]`: the parser reads `location.hash` (not the query string) and requires the `pair` prefix. It pre-fills endpoint and code, and completes pairing without interaction only when `auto=1` is present. This is the default pairing path (option **B** above); manual code entry remains the fallback.
-- **Theme override.**
-- **Presentation settings** — auto-clear on new question, `open_link` target toggles, and a global "disable presentation tools" switch. *Not built.* The page ships three sections only: Pairing, Theme override, Diagnostics. `allowOpenLinkTab` / `allowOpenLinkPanel` are hardcoded defaults with no UI, and `autoClearOnNewQuestion` is declared but never read — clearing on a new question is unconditional. The per-session 🔇 mute in the panel header *is* shipped and covers the "disable presentations" need for now.
-- **Per-PR panel reset** (clears stored positions). *Not built.*
-- **Diagnostics** (last daemon error, time of last successful call, and any protocol-version mismatch recorded by the soft health check).
+One page for everything there is to set (`options.html`, opened in a tab), with the panel's components and theme. It is reached from the popup, the panel's menu and the unpaired panel.
 
-Provider/LLM/API-key config is **not** here. That's on the daemon's config UI.
+| Section | Contents | Kept in |
+|---|---|---|
+| Connection | Pair, unpair, state of the daemon | `browser.storage.local` |
+| Model | Provider, key or sign-in, endpoint, model, longest answer, temperature | Daemon |
+| Instructions | `global_instructions` | Daemon |
+| Context limits | The `[limits]` caps, folded away | Daemon |
+| Appearance | Theme | `browser.storage.local` |
+
+- **The daemon's settings are one form with one Save**, in a bar that shows up when something differs. Only what differs is sent. Afterwards the page reads the config back and shows that. The theme applies at once, also to open panels.
+- **Without a connection** the page shows Connection and Appearance, and says that the rest comes with the daemon.
+- **Listing the models is the connection check.** It happens by itself with saved or ambient credentials, and for a typed key or endpoint when its field is left. The model field takes any text, so a model that isn't listed still works.
+- See `04-review-daemon.md` § Settings for the rules about the key, switching providers and sizing the limits.
+
+*Not built:* presentation settings (auto-clear on new question, `open_link` targets, a global "disable presentation tools") and a reset of stored panel positions. `allowOpenLinkTab` / `allowOpenLinkPanel` are hardcoded defaults with no UI, and `autoClearOnNewQuestion` is declared but never read — clearing on a new question is unconditional. "Let answers mark the diff" in the panel's menu covers the need for now.
 
 ### Protocol-version check
 
-Before session init the extension reads `protocol_version` from `GET /v1/health` and compares it to its own `PROTOCOL_VERSION` constant (mirrored from `libre-cr-common`). The two are updated separately, so either can be behind. On a mismatch the panel stops there and says which one to update; it does not create or change a session. The mismatch is also recorded in `ui.protocol_mismatch` for the Options diagnostics. A missing field means a daemon from before the field existed, so an older one.
+Before session init the extension reads `protocol_version` from `GET /v1/health` and compares it to its own `PROTOCOL_VERSION` constant (mirrored from `libre-cr-common`). The two are updated separately, so either can be behind. On a mismatch the panel stops there and says which one to update; it does not create or change a session. The settings page does the same check and shows the same message. A missing field means a daemon from before the field existed, so an older one.
 
 ## Error Surfaces
 

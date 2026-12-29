@@ -12,8 +12,8 @@ libre-cr logs -f   # live-tail the review daemon, code daemon, and supervisor lo
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Popup says "unreachable"; panel says "The daemon does not answer" | Daemon not running | `libre-cr start` (it runs in the foreground — keep its terminal open, or wrap it in your own service manager) |
-| Same, but `libre-cr status` says running | Port changed since pairing — the default config uses an OS-assigned port per start | Re-pair (`libre-cr pair` + options page) with the new endpoint from `~/.config/libre-cr/endpoint`, or set a fixed `server.port` in `review.toml` ([Configuration](configuration.md#server)) |
+| Popup says "Not connected"; panel says "The daemon does not answer" | Daemon not running | `libre-cr start` (it runs in the foreground — keep its terminal open, or wrap it in your own service manager) |
+| Same, but `libre-cr status` says running | Port changed since pairing — the default config uses an OS-assigned port per start | Re-pair (`libre-cr pair`, then *Unpair* and *Pair* in the settings) with the new endpoint from `~/.config/libre-cr/endpoint`, or set a fixed `server.port` in `review.toml` ([Configuration](configuration.md#server)) |
 | `status` shows "stale PID" | Daemon crashed or machine rebooted | `libre-cr start` clears the stale PID file and relaunches |
 | `start` exits with "crashed N times within 60s" | Review daemon failing at boot (bad config, port conflict) | `libre-cr logs` — look at the last lines of `libre-cr-review.log` |
 
@@ -22,8 +22,8 @@ libre-cr logs -f   # live-tail the review daemon, code daemon, and supervisor lo
 | Symptom | Cause | Fix |
 |---|---|---|
 | `libre-cr pair`: "no daemon endpoint … Run `libre-cr start` first" | Daemon isn't running — codes are minted by the live daemon | Start it, then pair |
-| Options page: unauthorized / invalid code | Code expired (~5 min TTL) or already used (single-use) | Run `libre-cr pair` again for a fresh code |
-| Options page: rate limited (HTTP 429) | Too many failed redeem attempts from your machine | Wait ~60 seconds, mint a fresh code, retry |
+| "That code is wrong, already used or expired" | Codes last 15 minutes and work once | Run `libre-cr pair` again for a fresh code |
+| "Too many wrong codes" (HTTP 429) | Too many failed redeem attempts from your machine | Wait ~60 seconds, mint a fresh code, retry |
 | Pair succeeds but requests still fail with CORS errors | Extension was reloaded with a new extension ID (unpacked loads can change IDs) | Re-pair — pairing re-learns and persists the extension origin automatically |
 
 ## Worktree pending forever
@@ -43,7 +43,7 @@ Errors appear in the conversation, in place of the answer. Fix the cause and sen
 
 | Error | Cause | Fix |
 |---|---|---|
-| 401 / authentication | Wrong or missing API key | Re-enter the key in the config UI (`libre-cr config`). Keys are stored encrypted; you can't fix them by editing `review.toml` by hand |
+| 401 / authentication | Wrong or missing API key | Re-enter the key in the settings; **Check** tells whether the provider takes it. Keys are stored encrypted; you can't fix them by editing `review.toml` by hand |
 | 404 / model not found | Model name typo, or the configured `endpoint` doesn't serve that model | Check `provider.model` and `provider.endpoint` |
 | 429 / rate limited | Provider-side quota | Wait, or switch model/provider |
 | Timeouts / connection refused | Endpoint unreachable — wrong Ollama URL, VPN/proxy in the way | `curl` the endpoint yourself; Libre CR does no proxy auto-configuration |
@@ -52,7 +52,7 @@ Errors appear in the conversation, in place of the answer. Fix the cause and sen
 
 The provider is still `kind = "mock"` (the out-of-the-box default), so every question replays the same scripted text — or completes instantly with nothing.
 
-Fix: `libre-cr config`, set kind to `anthropic` or `openai_compat`, fill in model + key, save. Provider changes hot-reload — no restart needed. Verify with `curl -H "Authorization: Bearer $(cat ~/.config/libre-cr/token)" $(cat ~/.config/libre-cr/endpoint)/v1/config` — `provider.kind` should no longer be `mock`.
+Fix: in the settings, under *Model*, pick another provider than *Demo*, enter the key, pick a model and save. No restart needed. Verify with `curl -H "Authorization: Bearer $(cat ~/.config/libre-cr/token)" $(cat ~/.config/libre-cr/endpoint)/v1/config` — `provider.kind` should no longer be `mock`.
 
 ## Selector warnings banner
 

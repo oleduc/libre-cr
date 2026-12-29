@@ -115,55 +115,6 @@ async fn pairing_redeems_once_via_http() {
 }
 
 #[tokio::test]
-async fn config_ui_serves_html() {
-    // C2: GET /config-ui returns a working HTML page (no auth required for
-    // the page itself; the POST it submits is authenticated).
-    let h = common::start_server_default().await;
-    let resp = reqwest::get(url(h.addr, "/config-ui")).await.unwrap();
-    assert!(resp.status().is_success());
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    assert!(ct.starts_with("text/html"), "content-type was {ct}");
-    let body = resp.text().await.unwrap();
-    assert!(body.contains("Libre CR"), "page body must mention Libre CR");
-    assert!(
-        body.contains("/v1/config"),
-        "page must reference the config API"
-    );
-    // Feature C: the page must expose the new "Fetch models" control and the
-    // detected-credentials wiring.
-    assert!(
-        body.contains("Fetch models"),
-        "page must offer the Fetch models button"
-    );
-    assert!(
-        body.contains("/v1/provider/models"),
-        "page must reference the provider models API"
-    );
-    assert!(
-        body.contains("/v1/provider/detected"),
-        "page must reference the detected credentials API"
-    );
-    // The context caps are edited here, not in the extension: the daemon
-    // enforces them and has to keep them without the extension installed.
-    assert!(
-        body.contains("Context limits"),
-        "page must offer the context-limit settings"
-    );
-    for cap in [
-        "max_tool_result_chars",
-        "max_turn_tool_chars",
-        "max_tool_turns",
-        "max_history_chars",
-    ] {
-        assert!(body.contains(cap), "page must expose the {cap} input");
-    }
-}
-
-#[tokio::test]
 async fn provider_models_returns_mock_list_and_persists_nothing() {
     // POST /v1/provider/models against the default mock provider returns the
     // canned list, and must not mutate the stored config.
@@ -431,7 +382,7 @@ async fn pair_redeem_rate_limited_after_five_failures() {
 
 #[tokio::test]
 async fn config_limits_round_trip_and_reject_out_of_range() {
-    // The context caps are edited from the extension's options page, so the
+    // The context caps are edited from the extension's settings page, so the
     // wire path has to work: GET returns them, POST persists a partial patch,
     // and a nonsense value is refused rather than silently stored (a zero
     // char cap would hand the model empty tool results).
@@ -531,35 +482,6 @@ async fn provider_capabilities_are_declared_per_kind() {
     // Mock reaches no network at all.
     assert_eq!(caps["mock"]["endpoint"], false);
     assert!(caps.get("anthropic").is_some());
-
-    let page = c
-        .get(url(h.addr, "/config-ui"))
-        .bearer_auth(&h.token)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    for needle in [
-        "/v1/provider/capabilities",
-        // A step would make the browser refuse to submit values between steps.
-        r#"name="temperature" type="number" step="any""#,
-        "Not used by this provider, so not shown: ",
-        // Hidden, not greyed out — and [hidden] has to beat the grid's display.
-        "fields[key].hidden = !supported;",
-        "[hidden] { display: none !important; }",
-        // The model's output ceiling binds the field, and anything lower is
-        // the reviewer's call.
-        "leaves ~",
-        "maxTokensEl.setAttribute(\"max\", cap);",
-        // The suggestion comes from the daemon, not a constant in the page.
-        "maxTokensEl.value = d.max_tokens;",
-        // Model metadata must not outlive the provider that reported it.
-        "modelContext = {};",
-    ] {
-        assert!(page.contains(needle), "config UI must use {needle}");
-    }
 }
 
 /// An answer's presentation calls come back with the session, so the panel can
@@ -728,27 +650,10 @@ async fn limits_can_be_derived_from_a_context_window_without_being_stored() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 400);
-
-    let page = c
-        .get(url(h.addr, "/config-ui"))
-        .bearer_auth(&h.token)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    for needle in [
-        "Size these to the model",
-        "window.confirm(",
-        "/v1/limits/derive",
-    ] {
-        assert!(page.contains(needle), "config UI must offer {needle}");
-    }
 }
 
 /// Signed out, the subscription provider says so instead of reaching the
-/// network, and the config page offers the sign-in
+/// network
 /// (`specs/04-review-daemon.md` § ChatGPT subscription provider).
 ///
 /// The token file is pointed at a temp path on purpose: with the default the
@@ -776,26 +681,6 @@ async fn chatgpt_provider_reports_signed_out_and_offers_sign_in() {
     );
 
     // The config page offers the kind and the sign-in control.
-    let page = c
-        .get(url(h.addr, "/config-ui"))
-        .bearer_auth(&h.token)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    for needle in [
-        "chatgpt (Plus/Pro subscription)",
-        "Sign in with ChatGPT",
-        "/v1/provider/chatgpt/status",
-        // Switching provider must clear the previous one's endpoint: a
-        // leftover OpenRouter URL sent a ChatGPT sign-in to the wrong server.
-        "kindEl.addEventListener(\"change\"",
-        "endpointEl.value = \"\";",
-    ] {
-        assert!(page.contains(needle), "config UI must offer {needle}");
-    }
 
     // Status is readable and token-guarded.
     let resp = c
@@ -890,4 +775,44 @@ async fn a_checkout_from_an_earlier_run_is_prepared_once_more() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     panic!("the checkout never became ready");
+}
+
+/// What the extension's settings page edits besides the provider and the
+/// limits: the instructions, and whether a key is saved (never the key).
+#[tokio::test]
+async fn config_takes_instructions_and_says_whether_a_key_is_saved() {
+    let h = common::start_server_default().await;
+    let c = reqwest::Client::new();
+    let post = |body: serde_json::Value| {
+        let req = c.post(url(h.addr, "/v1/config")).bearer_auth(&h.token);
+        async move { req.json(&body).send().await.unwrap().status() }
+    };
+    let get = || async {
+        let req = c.get(url(h.addr, "/v1/config")).bearer_auth(&h.token);
+        req.send().await.unwrap().text().await.unwrap()
+    };
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+
+    assert_eq!(json(&get().await)["provider"]["has_api_key"], false);
+    let body = json!({
+        "provider": {"api_key": "sk-secret"},
+        "global_instructions": {"text": "We use tabs."},
+    });
+    assert_eq!(post(body).await, 200);
+    let raw = get().await;
+    assert!(!raw.contains("sk-secret"));
+    assert_eq!(json(&raw)["provider"]["has_api_key"], true);
+    assert_eq!(json(&raw)["global_instructions"]["text"], "We use tabs.");
+
+    // Left alone when not mentioned, and cleared by an empty text.
+    assert_eq!(post(json!({"limits": {}})).await, 200);
+    let kept = json(&get().await);
+    assert_eq!(kept["global_instructions"]["text"], "We use tabs.");
+    let too_long = json!({"global_instructions": {"text": "x".repeat(20_001)}});
+    assert_eq!(post(too_long).await, 400);
+    let clear = json!({"global_instructions": {"text": ""}, "provider": {"api_key": ""}});
+    assert_eq!(post(clear).await, 200);
+    let cleared = json(&get().await);
+    assert_eq!(cleared["global_instructions"]["text"], "");
+    assert_eq!(cleared["provider"]["has_api_key"], false);
 }

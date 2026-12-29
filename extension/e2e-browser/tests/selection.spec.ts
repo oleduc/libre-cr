@@ -19,7 +19,7 @@ for (const [layout, url] of Object.entries(DIFF_PAGES))
       await page.goto(url);
       await page.locator("#libre-cr-root").getByTestId("launcher").click();
       const chip = page.locator("#libre-cr-root").getByTestId("selection");
-      await expect(page.locator("#libre-cr-root").getByTestId("verbs")).toBeVisible();
+      await expect(page.locator("#libre-cr-root").getByTestId("open-actions")).toBeVisible();
 
       const cmdClick = async (x: number, y: number) => {
         await page.keyboard.down("Meta");

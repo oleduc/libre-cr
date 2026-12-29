@@ -32,7 +32,7 @@ pub enum Command {
     /// Speak MCP on stdin/stdout — external-client surface
     /// (`ask_about_pr`, `list_sessions`, …). Phase 4.
     McpStdio,
-    /// Generate a pairing code and print it. The extension's options page
+    /// Generate a pairing code and print it. The extension's settings page
     /// POSTs it to `/v1/pair` to receive the token.
     Pair,
     /// Print version and exit.

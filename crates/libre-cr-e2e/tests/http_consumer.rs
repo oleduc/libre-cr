@@ -333,12 +333,23 @@ async fn config_get_returns_non_sensitive() {
         .json()
         .await
         .unwrap();
-    // The encrypted API key must not leak in the GET response.
-    let dump = serde_json::to_string(&body).unwrap();
-    assert!(
-        !dump.contains("api_key_enc") && !dump.contains("api_key"),
-        "/v1/config leaked sensitive key: {dump}"
+    // The API key must not leak, encrypted or not: only whether there is one.
+    let provider = body["provider"].as_object().unwrap();
+    let mut fields: Vec<_> = provider.keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "endpoint",
+            "has_api_key",
+            "kind",
+            "max_tokens",
+            "model",
+            "temperature"
+        ]
     );
+    assert_eq!(provider["has_api_key"], false);
+    assert!(!body.to_string().contains("api_key_enc"));
 }
 
 #[tokio::test]
@@ -370,23 +381,6 @@ async fn config_post_persists_across_restart() {
         .unwrap();
     assert_eq!(cfg["provider"]["model"], "persisted-x");
     assert_eq!(cfg["provider"]["max_tokens"], 1234);
-}
-
-#[tokio::test]
-async fn config_ui_serves_html() {
-    let Some(d) = spawn_or_skip("config_ui_serves_html").await else {
-        return;
-    };
-    let resp = http_client().get(d.url("/config-ui")).send().await.unwrap();
-    assert!(resp.status().is_success());
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    assert!(ct.starts_with("text/html"), "content-type was {ct}");
-    let body = resp.text().await.unwrap();
-    assert!(body.contains("Libre CR"));
 }
 
 // ─── notes ────────────────────────────────────────────────────────────────

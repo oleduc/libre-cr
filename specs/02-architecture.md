@@ -182,7 +182,7 @@ To use the code daemon directly with no review-daemon involvement:
 ### Extension ↔ review daemon: localhost HTTP + WebSocket
 
 - Daemon binds 127.0.0.1 on a port read from a config file (default ephemeral, written on startup).
-- Token authentication: daemon writes a 256-bit bearer token to `~/.config/libre-cr/token` (mode 0600). Extension reads it via the WXT options page on first use, stores it in `browser.storage.local`. Token is included as `Authorization: Bearer <token>` on every request.
+- Token authentication: daemon writes a 256-bit bearer token to `~/.config/libre-cr/token` (mode 0600). Extension gets it by pairing, in its settings page, stores it in `browser.storage.local`. Token is included as `Authorization: Bearer <token>` on every request.
 - Origin recording: the extension origin learned at pairing is persisted for diagnostics only. It is never enforced — the bearer token is the sole request boundary (see the CORS bullet below).
 - CORS: permissive (`*`). The bearer token is the boundary; content-script requests carry the page origin under MV3, so an extension-origin allowlist would block the product.
 - One-shot requests use HTTP POST (init, export, list sessions). Streaming responses (ask) use WebSocket.
@@ -190,7 +190,7 @@ To use the code daemon directly with no review-daemon involvement:
   - **Daemon → extension:** `text_delta`, `tool_call`, `tool_result`, `presentation_call`, `error`, framed by `message_start` and `message_done`.
   - **Extension → daemon:** the `message`, then a `presentation_result` in response to each `presentation_call`, and `stop` to end the answer early.
 - See `04-review-daemon.md` for the HTTP API surface and `09-presentation-tools.md` for the presentation frame protocol.
-- The daemon also serves a self-contained configuration web page at `GET /config-ui` (static HTML, token passed via `?token=`) and supporting JSON routes the page consumes: `POST /v1/provider/models` (fetch a candidate provider's live model list) and `GET /v1/provider/detected` (report which ambient env-var keys are available). This page is opened by the wrapper's `libre-cr config` and by the extension popup's "Configure daemon" link, not embedded in the extension. CORS is wildcard (`*`) and there is no allowlist: the bearer token is the request boundary, and the origin recorded at pairing is kept for diagnostics only (see the Security bullets above).
+- The daemon has no web page of its own. The extension's settings page edits its config through `GET`/`POST /v1/config`, helped by `POST /v1/provider/models` (a candidate provider's live model list) and `GET /v1/provider/detected` (which ambient env-var keys are available).
 
 ### Review daemon ↔ code daemon: MCP over stdio
 
@@ -217,7 +217,7 @@ The shared crate also defines `PROTOCOL_VERSION` (currently `2`). The daemon rep
 
 | State | Lives in | Notes |
 |---|---|---|
-| LLM provider config + API key | Review daemon's config file (encrypted at rest) | User edits via the daemon's config UI at `/config-ui`; extension does NOT see the key. If no key is saved, the daemon falls back to `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from its environment |
+| LLM provider config + API key | Review daemon's config file (encrypted at rest) | Edited in the extension's settings page. A key goes in and never comes back out: `GET /v1/config` only says whether there is one. If no key is saved, the daemon falls back to `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from its environment |
 | Bearer token for extension↔daemon | `~/.config/libre-cr/token` (mode 0600) | Generated on first daemon start |
 | Per-PR conversation history | Review daemon's SQLite DB | One row per turn, keyed by `turn_id`, with a `session_id` foreign key and `UNIQUE (session_id, ordinal)`; `pr_url` lives on `sessions` |
 | Investigation verb definitions | Review daemon's source code (Rust) | Phase B: hardcoded. Plugin model deferred. |

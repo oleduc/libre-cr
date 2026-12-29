@@ -177,7 +177,7 @@ A future v2.x can add OAuth-backed posting that uses this structure directly.
 - Conversation turns are evicted with their session — never independently.
 - Notes are evicted with their session. The export draft is the artifact meant to live in GitHub.
 
-The popup's "recent sessions" list shows up to 50, regardless of age.
+The popup's "recent sessions" list shows the six latest, regardless of age.
 
 ## Reopening A Past Session
 
@@ -222,4 +222,4 @@ Notes can contain anything the reviewer typed. Some notes will quote PR code. No
 - The reviewer triggers export and pastes into GitHub.
 - The reviewer asks a follow-up question; the daemon may include past notes as context, and the configured LLM provider then sees them in the prompt.
 
-The second point is worth flagging in the daemon's config UI: "Notes you save are visible to the LLM in subsequent questions about the same PR." Reviewers who type sensitive context into notes should know.
+The second point is worth flagging in the settings page: "Notes you save are visible to the LLM in subsequent questions about the same PR." Reviewers who type sensitive context into notes should know.

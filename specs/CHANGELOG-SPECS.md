@@ -476,6 +476,20 @@ handling and dark mode are what a component library is for.
 | `04` § Worktree freshness | A checkout on the page's commit is ready | Ready once this daemon run has prepared it; `worktree_checking` until then | Changed |
 | `05`, `10` § Reporting what was cut | A notice under the answer and a mark on the call | The mark on the call | Changed |
 
+## 2026-12-29 — one settings page
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `02`, `04`, `08` § Configuration UI | The daemon serves `/config-ui`, opened by `libre-cr config`; the extension doesn't edit daemon config | The extension's settings page edits it; the daemon's page and the command are gone | Changed |
+| `04` § Config | `POST /v1/config` takes `provider` and `limits` | Also `global_instructions`; `GET` says whether a key is stored | Changed |
+| `05` § Settings Page | Pairing, theme, diagnostics | Everything, in the panel's look | Changed |
+| `05` § The Panel, `06` | Verbs are buttons | Verbs are in an Actions menu | Changed |
+| `05` § State | `ui.protocol_mismatch`, `ui.last_daemon_*` for diagnostics | Gone: the page looks at the daemon when it opens. The last two were never written | Changed |
+
+The old spec kept daemon settings out of the extension so that each setting had
+one home. They still do, in the daemon. What changed is that the reviewer no
+longer has to know that to find them.
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

@@ -187,7 +187,7 @@ pub struct Limits {
     pub max_tool_turns: u32,
     pub session_idle_evict_days: u32,
     // The context caps below bound what reaches the model. Every one is
-    // editable from the extension's options page (`POST /v1/config`), because
+    // editable from the extension's settings page (`POST /v1/config`), because
     // the right value depends on the model's context window: measured on one
     // PR, a single `get_pr_diff` without `paths` returned 589,499 chars
     // (~168k tokens) — over half of a 262k-token window in one tool result.

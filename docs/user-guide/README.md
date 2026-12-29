@@ -26,9 +26,9 @@ libre-cr start                              # runs in the foreground; keep this 
 ```
 
 1. **Load the extension**: in Chrome, open `chrome://extensions`, enable *Developer mode*, click *Load unpacked*, and pick `extension/.output/chrome-mv3/`.
-2. **Pair**: in a second terminal run `libre-cr pair`, then open the extension's options page, paste the endpoint printed by `libre-cr start` (also in `~/.config/libre-cr/endpoint`) and the one-time code, and click *Pair*.
-3. **Configure a provider**: run `libre-cr config` to open the config UI, pick `anthropic` or `openai_compat`, enter a model name and API key, and save. Changes apply immediately — no restart. (Or stay on the default `mock` provider for a key-less smoke test; see [Configuration](configuration.md#mock-provider-mode).)
+2. **Pair**: in a second terminal run `libre-cr pair`, then click the toolbar icon → *Set up*, enter the endpoint and the one-time code it printed, and click *Pair*.
+3. **Configure a provider**: on the same page, under *Model*, pick a provider, enter its API key, pick a model and save. Changes apply immediately — no restart. (Or stay on the default `mock` provider for a key-less smoke test; see [Configuration](configuration.md#mock-provider-mode).)
 4. **Open a GitHub PR** and click the floating Libre CR button. The daemon prepares a worktree for the PR head in the background.
-5. **Select a line in the diff and click a verb** (e.g. *Explain*), or type a free-form question. The answer streams into the panel. Save conclusions as notes, then export them as a Markdown review draft.
+5. **Select a line in the diff** and write a message, or pick one under *Actions* (e.g. *Explain*). The answer streams into the panel. Save conclusions as notes, then export them as a Markdown review draft.
 
 If anything fails along the way, `libre-cr doctor` and `libre-cr logs` are your first stops — see [Troubleshooting](troubleshooting.md).

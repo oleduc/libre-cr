@@ -29,7 +29,6 @@ serde_json = { workspace = true }
 chrono = { workspace = true }
 reqwest = { workspace = true }
 nu-ansi-term = "0.50"
-webbrowser = "1"
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", features = ["signal", "process"] }

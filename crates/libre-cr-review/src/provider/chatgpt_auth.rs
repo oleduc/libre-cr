@@ -305,7 +305,7 @@ pub struct PendingSignIn {
 }
 
 /// True while a sign-in is waiting for its callback. Read by
-/// `GET /v1/provider/chatgpt/status` so the config UI can say "waiting for
+/// `GET /v1/provider/chatgpt/status` so the settings page can say "waiting for
 /// the browser" rather than "signed out".
 static PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

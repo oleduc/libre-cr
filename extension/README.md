@@ -29,9 +29,10 @@ pnpm zip             # zipped artifact for the Web Store
 - `entrypoints/background.ts` — service worker.
 - `entrypoints/content/` — content script; loads on all of github.com, shows itself on PR pages.
 - `entrypoints/panel.ts` — the panel's code, which the content script loads on PR pages only.
-- `components/` — the panel, on shadcn/ui (`components/ui/`) and Tailwind (`panel.css`).
+- `components/` — the panel, on shadcn/ui (`components/ui/`) and Tailwind (`theme.css`, `panel.css`).
+- `components/pages/` — the settings page and the popup, with the same look.
 - `entrypoints/popup/` — toolbar popup.
-- `entrypoints/options/` — options page.
+- `entrypoints/options/` — the settings page.
 
 POC port lands in Phase 5: GitHub adapter/selectors, Shadow DOM shell,
 theme detection, floating widget mechanics, EventBus, CSP-safe validator.

@@ -131,22 +131,18 @@ Same as Tier 2, but with a real LLM backend and a real repo fetch. Skip the mock
 
 ### Configure a provider
 
-```sh
-libre-cr config        # opens http://127.0.0.1:<port>/config-ui?token=…
-```
-
-In the config UI: pick a provider, then **Fetch models** to populate the model
-dropdown from the provider's live API, and save. Provider changes **hot-reload —
-no restart needed.**
+In the extension's settings (toolbar icon → the gear), under **Model**: pick a
+provider, enter its key, pick a model from the list and save. Changes
+**hot-reload — no restart needed.**
 
 Two credential paths (see [configuration.md](user-guide/configuration.md) for
 the full reference):
 
-- **API key** — `anthropic` or `openai_compat`; paste the key in the config UI
-  (it's stored encrypted; you can't hand-edit it into `review.toml`).
+- **API key** — enter it in the settings (it's stored encrypted; you can't
+  hand-edit it into `review.toml`).
 - **Environment variable** — set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` before
-  `libre-cr start`; the config UI shows a ✓ when it detects one, and you can
-  leave the key field blank to use it.
+  `libre-cr start`; the settings say when the daemon found one, and you can
+  leave the key empty.
 
 ### Run a review
 
@@ -157,7 +153,7 @@ The daemon does a real `git fetch` of the PR ref into a managed worktree, so:
 - **Private repo** → your local `git` needs working credentials (SSH key /
   credential helper) for that org.
 
-Then work through the real workflow: verbs against real code, follow-up
+Then work through the real workflow: actions against real code, follow-up
 questions, presentation highlights landing on the actual diff, notes, and export
 → paste into GitHub's review composer. Full workflow: [using.md](user-guide/using.md).
 
@@ -183,24 +179,34 @@ both diff pages, and "Review threads" everywhere threads appear:
 The preview switch belongs to the GitHub account, not to the PR: put it back the
 way you found it.
 
-### Pairing and options
+### Settings
 
-- [ ] An unpaired PR page says so and doesn't fail silently
-- [ ] The options page opens in its own tab, from the popup and from the panel
-- [ ] A wrong code shows an error; a fresh `libre-cr pair` code pairs
-- [ ] The theme choice survives a reload
+- [ ] An unpaired PR page says so, and its button opens the settings in their own tab. So do ⋮ → Settings and the popup's gear
+- [ ] A wrong code shows an error; a fresh `libre-cr pair` code pairs, and the open PR page carries on without a reload
 - [ ] Unpair works, and the panel notices
+- [ ] With the daemon stopped, the page says so, and "Try again" works once it runs again
+- [ ] Each provider shows only the fields it uses
+- [ ] A wrong API key is refused before saving; a good one fills the list of models
+- [ ] Picking a model with a known size (OpenRouter, ChatGPT) fills in the answer length and the context limits
+- [ ] Switching provider announces that the saved key goes; switching back, or Discard, brings everything back
+- [ ] ChatGPT: signing in ends in "Signed in" without a reload
+- [ ] Save says "Saved"; the next message uses the new provider without a restart
+- [ ] After a reload the page has what was saved, and says that there is a key without showing it. It isn't readable in `review.toml` either
+- [ ] Instructions ("Answer in French") change the next answer
+- [ ] A number out of range is explained and can't be saved
+- [ ] The theme changes the page and an open panel at once, and survives a reload
+- [ ] With the provider unreachable, the panel shows the error
 
 ### On the diff
 
-- [ ] The **CR** button opens the panel; it reaches "ready" and shows five verbs
+- [ ] The **CR** button opens the panel; it reaches "ready", and Actions lists five
 - [ ] Selector warnings: none on React; on classic, only that review comments can't be read
 - [ ] On a PR **from a fork**, `get_pr_diff` lists the PR's files (the base branch was read, not its owner)
 - [ ] Clicking a deleted line quotes the deleted code, not the line that replaced it
 - [ ] Click selects a line; shift-click extends to a range; ✕ clears it
 - [ ] Cmd/Ctrl-click selects the word **under the pointer**. Try one near the end of a long line
 - [ ] Selecting a line that has a review thread quotes the code, not the comments: check the `get_selection` call under "Used N tools"
-- [ ] Verbs gray out when the selection doesn't fit: Find callers needs a symbol, for instance
+- [ ] An action that doesn't fit the selection is off and says what to select: Find callers needs a symbol, for instance
 - [ ] Highlights and annotations land on the right rows
 - [ ] On a fresh answer, the tour steps through the effects and scrolls to files below the fold
 - [ ] "Show captions" in the ⋮ menu hides the captions and brings them back
@@ -217,7 +223,7 @@ way you found it.
 
 ### Conversation
 
-- [ ] Each of the five verbs answers
+- [ ] Each of the five actions answers
 - [ ] Enter sends, Shift-Enter adds a line. The message appears at once, then a shimmering status that names each tool, then the answer, evenly
 - [ ] While an answer comes in: scroll up and the view stays put; the round arrow goes back to the end; the next message can be typed but not sent
 - [ ] "Used N tools" opens the list of tools, and each tool its input and result. `get_pr_diff` lists the PR's files, **on an open PR and on a merged one**
@@ -247,27 +253,19 @@ way you found it.
 ### Looks
 
 - [ ] Each of GitHub's themes (its Appearance settings: light, dark, dimmed, high contrast): the panel follows without a reload. Text, buttons, code and pop-ups are readable
-- [ ] "Always light" or "Always dark" in the options overrides that, after a reload; "Match GitHub" follows again
+- [ ] "Light" or "Dark" in the settings overrides that; "Match GitHub" follows again
 - [ ] The menu, tooltips, "Save as note" and the export window look like the panel and aren't cut off, floating and docked
 - [ ] With "Reduce motion" on in the system settings, nothing slides, shimmers or spins
 - [ ] By keyboard alone: Tab reaches every button, with a visible ring; the menu and pop-ups close with Escape and give the focus back
 
 ### Popup
 
-- [ ] Shows "connected", and the recent sessions open their PR
+- [ ] Shows "Connected", and the recent pull requests open. It has the theme of the settings
 - [ ] Search finds an **edited** note by its new text, not its old text, and no longer finds a deleted one
-
-### Config page (`libre-cr config`)
-
-- [ ] Fields the provider ignores are hidden
-- [ ] "Fetch models" fills the list, and picking one fills the model field
-- [ ] Save says "Saved."; the next question uses the new provider without a restart
-- [ ] The API key isn't readable in `review.toml`
-- [ ] With the provider unreachable, the panel shows the error
 
 ### CLI
 
-- [ ] `status`, `doctor`, `logs`, `pair`, `config`, `restart` and `stop` do what they say
+- [ ] `status`, `doctor`, `logs`, `pair`, `restart` and `stop` do what they say
 
 ---
 

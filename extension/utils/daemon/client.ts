@@ -7,6 +7,14 @@
 import type { ScrapedComments } from "../github/comments";
 import type { Selection } from "../selection";
 import type {
+  ChatGptStatus,
+  ConfigPatch,
+  DaemonConfig,
+  DerivedLimits,
+  ModelInfo,
+  ProviderCapabilities,
+} from "./config";
+import type {
   CreateSessionResponse,
   ErrorCategory,
   ErrorEnvelope,
@@ -15,7 +23,6 @@ import type {
   SessionSummary,
   VerbDescriptor,
 } from "./frames";
-import { recordProtocolCheck } from "./protocol";
 
 export interface DaemonAuth {
   endpoint: string;
@@ -153,19 +160,12 @@ export class DaemonClient {
     }
   }
 
-  async getHealth(): Promise<{
+  getHealth(): Promise<{
     ok: boolean;
     version: string;
     protocol_version?: number;
   }> {
-    const health = await this.request<{
-      ok: boolean;
-      version: string;
-      protocol_version?: number;
-    }>("GET", "/v1/health");
-    // Records `ui.protocol_mismatch` for the options page, never throws.
-    await recordProtocolCheck(health);
-    return health;
+    return this.request("GET", "/v1/health");
   }
 
   createOrUpdateSession(
@@ -254,12 +254,45 @@ export class DaemonClient {
     );
   }
 
-  getConfig(): Promise<unknown> {
+  getConfig(): Promise<DaemonConfig> {
     return this.request("GET", "/v1/config");
   }
 
-  validateConfig(): Promise<{ ok: boolean }> {
-    return this.request("POST", "/v1/config/validate", {});
+  /** Change what `patch` mentions, and nothing else. */
+  saveConfig(patch: ConfigPatch): Promise<void> {
+    return this.request("POST", "/v1/config", patch);
+  }
+
+  /** What each kind of provider reads from its settings. */
+  getCapabilities(): Promise<Record<string, ProviderCapabilities>> {
+    return this.request("GET", "/v1/provider/capabilities");
+  }
+
+  /** Which API keys the daemon found in its environment. */
+  getDetectedKeys(): Promise<{ anthropic: boolean; openai: boolean }> {
+    return this.request("GET", "/v1/provider/detected");
+  }
+
+  /** Ask a provider, saved or not, for its models. */
+  async listModels(provider: ConfigPatch["provider"]): Promise<ModelInfo[]> {
+    const r = await this.request<{ models: ModelInfo[] }>("POST", "/v1/provider/models", {
+      provider,
+    });
+    return r.models;
+  }
+
+  /** Limits that suit a model's context window. */
+  deriveLimits(contextTokens: number, maxOutputTokens?: number): Promise<DerivedLimits> {
+    const max = maxOutputTokens ? `&max_output_tokens=${maxOutputTokens}` : "";
+    return this.request("GET", `/v1/limits/derive?context_tokens=${contextTokens}${max}`);
+  }
+
+  chatgptLogin(): Promise<{ authorize_url: string }> {
+    return this.request("POST", "/v1/provider/chatgpt/login");
+  }
+
+  chatgptStatus(): Promise<ChatGptStatus> {
+    return this.request("GET", "/v1/provider/chatgpt/status");
   }
 
   pair(code: string, extension_origin?: string): Promise<PairResponse> {

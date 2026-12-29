@@ -1,0 +1,5 @@
+/* Styles of the settings page and the popup. */
+@import "../theme.css";
+@source "../ui";
+@source "../IconButton.tsx";
+@source "./";

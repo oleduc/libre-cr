@@ -165,7 +165,7 @@ export interface SessionSummary {
   session_id: string;
   pr_url: string;
   pr_number?: number;
-  updated_at?: number | string;
+  pr_data?: { title?: string | null } | null;
   worktree_path?: string | null;
 }
 
@@ -179,7 +179,7 @@ export interface CreateSessionResponse {
 }
 
 export interface GetSessionResponse {
-  session: SessionSummary & { pr_data?: unknown; head_sha?: string | null };
+  session: SessionSummary & { head_sha?: string | null };
   /** The whole conversation, oldest first, notes included. */
   messages: ChatMessage[];
   worktree_ready: boolean;

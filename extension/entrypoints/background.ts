@@ -14,13 +14,18 @@ import {
   type WsClientMsg,
   type WsServerMsg,
 } from "../utils/daemon/proxy";
+import { OPEN_SETTINGS_MSG } from "../utils/open-settings";
 import { installDevReload } from "../utils/dev-reload";
 
 export default defineBackground(() => {
   installDevReload();
 
   browser.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse) => {
-    const msg = raw as Partial<FetchRequestMsg>;
+    const msg = raw as Partial<Omit<FetchRequestMsg, "type">> & { type?: string };
+    if (msg?.type === OPEN_SETTINGS_MSG) {
+      void browser.runtime.openOptionsPage();
+      return;
+    }
     // Only relay messages are sent to this worker, so answering async (`true`)
     // unconditionally is safe and keeps the listener type simple.
     if (msg?.type !== FETCH_MSG || !msg.url) return true;

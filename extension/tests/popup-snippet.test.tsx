@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 
-import { renderSnippet } from "../entrypoints/popup/Popup";
+import { renderSnippet } from "../components/pages/Popup";
 
 describe("popup snippet rendering (C5)", () => {
   afterEach(() => cleanup());

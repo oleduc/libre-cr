@@ -299,7 +299,7 @@ This replaced a timed replay that paced steps automatically. The pacing was
 never right: too fast to read, too slow to skim, and moving the page without
 being asked.
 
-### Settings (extension options page)
+### Settings (*not built*, see `05-browser-extension.md` § Settings Page)
 
 - `Auto-clear effects on new question` — bool, default on.
 - `Allow open_link in new tab` — bool, default on.

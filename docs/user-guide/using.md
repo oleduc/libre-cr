@@ -75,10 +75,10 @@ The Markdown draft groups notes Critical → Warning → Suggestion → Info. Pa
 
 The toolbar icon's popup shows:
 
-- **Daemon status** — connected / not paired / unreachable.
-- **Recent sessions** — your last-touched PRs (top 5); click to jump back to a PR you reviewed yesterday.
-- **Cross-session search** — full-text search over every past conversation and note ("where did I discuss this connection-pool bug before?"). Matches show highlighted snippets and link to the PR.
-- **Configure daemon** (opens the config UI) and **Options/Pair extension** buttons.
+- **Whether the daemon is connected**, and what to do if it isn't.
+- **Recent** pull requests; click to jump back to one you reviewed yesterday.
+- **Search** through every past conversation and note ("where did I discuss this connection-pool bug before?"). Matches are highlighted and link to the PR.
+- The gear opens the [settings](configuration.md#the-settings-page).
 
 ## When the PR changes under you
 

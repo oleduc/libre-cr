@@ -137,7 +137,7 @@ stop.
 |---|---|---|
 | Sessions, turns (incl. notes), tool traces, FTS index | review daemon | `~/.local/share/libre-cr-review/state.db` (`crates/libre-cr-review/src/storage/migrations.rs`: `sessions`, `turns`, `tool_traces`, `turns_fts`) |
 | Repo registry, remotes, worktrees | code daemon | `~/.local/share/libre-cr-code/state.db` (`crates/libre-cr-code/src/repo/registry.rs`: `repos`, `repo_remotes`, `worktrees`) + `repos/`, `worktrees/` dirs |
-| Token, endpoint, install key, `review.toml`, `code.toml` | review daemon writes token/endpoint/key; humans + config UI write the tomls | `~/.config/libre-cr/` |
+| Token, endpoint, install key, `review.toml`, `code.toml` | review daemon writes token/endpoint/key; humans + the settings page (through `POST /v1/config`) write the tomls | `~/.config/libre-cr/` |
 | PID file, supervisor log | wrapper | `crates/libre-cr-cli/src/paths.rs` |
 | Pairing token, panel geometry, per-session UI flags | extension | `chrome.storage` keys typed in `extension/utils/daemon/storage.ts` |
 

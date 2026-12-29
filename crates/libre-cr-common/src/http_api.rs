@@ -149,7 +149,7 @@ pub struct ModelInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
     /// The model's context window, when the provider reports one. Absent is
-    /// "not stated", never "small" — the config UI offers to size the caps
+    /// "not stated", never "small" — the settings page offers to size the caps
     /// from it only when it is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_tokens: Option<u64>,
@@ -161,7 +161,7 @@ pub struct ModelInfo {
     pub max_output_tokens: Option<u64>,
 }
 
-/// What a provider actually reads from its config. The config UI disables the
+/// What a provider actually reads from its config. The settings page disables the
 /// fields a provider ignores rather than letting a user tune a value that goes
 /// nowhere — `temperature` on a backend that rejects sampling parameters, an
 /// API key on one that signs in.
@@ -197,7 +197,7 @@ impl Default for ProviderCapabilities {
 }
 
 /// `GET /v1/limits/derive?context_tokens=N` — the character caps that suit a
-/// context window of that size. Returned for the config UI to *fill in*; the
+/// context window of that size. Returned for the settings page to *fill in*; the
 /// daemon stores nothing until the form is saved.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DerivedLimits {
@@ -218,7 +218,7 @@ pub struct ModelsResponse {
 }
 
 /// `GET /v1/provider/detected`. Reports whether ambient API-key environment
-/// variables are present in the daemon's environment so the config UI can
+/// variables are present in the daemon's environment so the settings page can
 /// offer a one-click "use the detected key" option.
 ///
 /// Env vars only (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`).
@@ -306,7 +306,7 @@ mod tests {
         let v = serde_json::to_value(&m).unwrap();
         assert_eq!(v["id"], "gpt-4o");
         assert!(v.get("display_name").is_none());
-        // A provider that cannot state a window omits the field; the config UI
+        // A provider that cannot state a window omits the field; the settings page
         // reads absent as "unknown" and leaves cap sizing unavailable.
         assert!(v.get("context_tokens").is_none());
     }

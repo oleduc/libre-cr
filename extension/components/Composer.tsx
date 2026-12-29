@@ -1,8 +1,14 @@
 import { useState } from "react";
-import { ArrowUpIcon, SquareIcon, StickyNoteIcon } from "lucide-react";
+import { ArrowUpIcon, SquareIcon, StickyNoteIcon, ZapIcon } from "lucide-react";
+import { cn } from "cn";
 
 import { IconButton } from "@/components/IconButton";
-import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   InputGroup,
   InputGroupAddon,
@@ -50,26 +56,7 @@ export function Composer({
     if (!answering) submit(onSend);
   };
   return (
-    <div className="flex flex-col gap-2 px-3 pt-1 pb-3">
-      <div className="flex min-h-6 flex-wrap gap-1.5" data-testid="verbs">
-        {verbs.map((v) => {
-          const enabled = selectionSatisfies(v.required_selection, selection);
-          return (
-            <Button
-              key={v.id}
-              type="button"
-              variant="outline"
-              size="xs"
-              className="animate-in rounded-full px-2.5 font-normal duration-300 fade-in-0"
-              disabled={!enabled || answering}
-              title={enabled ? v.description : NEEDS[v.required_selection]}
-              onClick={() => onSend(v.label, v.id)}
-            >
-              {v.label}
-            </Button>
-          );
-        })}
-      </div>
+    <div className="px-3 pt-1 pb-3">
       <InputGroup className="rounded-2xl bg-background shadow-xs">
         {selection ? (
           <InputGroupAddon align="block-start" className="animate-in duration-200 fade-in-0">
@@ -91,7 +78,36 @@ export function Composer({
             }
           }}
         />
-        <InputGroupAddon align="block-end" className="pt-0">
+        <InputGroupAddon align="block-end" className="gap-0.5 pt-0">
+          <DropdownMenu>
+            <InputGroupButton
+              className="text-muted-foreground"
+              disabled={answering || verbs.length === 0}
+              title="Ready-made questions"
+              data-testid="open-actions"
+              render={<DropdownMenuTrigger />}
+            >
+              <ZapIcon /> Actions
+            </InputGroupButton>
+            <DropdownMenuContent side="top" sideOffset={8} className="w-72">
+              {verbs.map((v) => {
+                const enabled = selectionSatisfies(v.required_selection, selection);
+                return (
+                  <DropdownMenuItem
+                    key={v.id}
+                    disabled={!enabled}
+                    className="flex-col items-start gap-0 px-2 py-1.5 data-disabled:opacity-100"
+                    onClick={() => onSend(v.label, v.id)}
+                  >
+                    <span className={cn("font-medium", !enabled && "opacity-50")}>{v.label}</span>
+                    <span className="text-xs leading-snug text-muted-foreground">
+                      {enabled ? v.description : NEEDS[v.required_selection]}
+                    </span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <InputGroupButton
             className="text-muted-foreground"
             disabled={!text}
