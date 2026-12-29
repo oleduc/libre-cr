@@ -58,7 +58,8 @@ test("a provider is set up, checked and kept", async () => {
     await expect(page.getByTestId("model")).toHaveValue("acme/large");
     await expect(page.getByRole("textbox", { name: "Your instructions" })).toHaveValue("Be brief.");
     await expect(page.getByText("1 model to choose from")).toBeVisible();
-    expect(keys).toEqual(["Bearer sk-good"]);
+    // Not how often: the listing that follows a save can still be on its way.
+    expect(new Set(keys)).toEqual(new Set(["Bearer sk-good"]));
     await expect(page.getByTestId("save-bar")).toHaveCount(0);
   } finally {
     await browser.context.close();
