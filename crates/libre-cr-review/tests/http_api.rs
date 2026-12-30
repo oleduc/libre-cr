@@ -345,6 +345,24 @@ async fn pair_issue_then_redeem_against_running_daemon() {
     assert!(h.pairing.is_empty().await);
 }
 
+/// Only the default port gives way when it is taken: a port the user chose is
+/// one they expect to find the daemon on.
+#[tokio::test]
+async fn a_taken_port_gives_way_only_when_it_is_the_default() {
+    use libre_cr_review::config::DEFAULT_PORT;
+    // Fails when a daemon of the developer's own is on it, which does as well.
+    let _held = tokio::net::TcpListener::bind(("127.0.0.1", DEFAULT_PORT)).await;
+    let bind = ([127, 0, 0, 1], DEFAULT_PORT).into();
+    let info = common::serve_on(bind).await.expect("another port");
+    assert_ne!(info.addr.port(), DEFAULT_PORT);
+    let health = reqwest::get(url(info.addr, "/v1/health")).await.unwrap();
+    assert_eq!(health.status(), 200);
+
+    let chosen = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let taken = common::serve_on(chosen.local_addr().unwrap()).await;
+    assert!(taken.is_err());
+}
+
 /// A second browser must not cost the first one its access, whichever code is
 /// used first.
 #[tokio::test]

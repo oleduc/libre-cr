@@ -30,6 +30,10 @@ pub struct Config {
     pub mock: MockConfig,
 }
 
+/// The same on every start, because each paired browser remembers the endpoint
+/// and has to be paired again when it changes.
+pub const DEFAULT_PORT: u16 = 8765;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 // Container-level default: a partial section in review.toml (e.g. a [provider]
 // block with only `kind`) fills missing fields from Default instead of failing
@@ -48,7 +52,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             bind: "127.0.0.1".into(),
-            port: 0,
+            port: DEFAULT_PORT,
             endpoint_file: "~/.config/libre-cr/endpoint".into(),
             token_file: "~/.config/libre-cr/token".into(),
             install_key_file: "~/.config/libre-cr/install_key".into(),
@@ -387,6 +391,7 @@ mod tests {
     fn defaults_are_stable() {
         let c = Config::default();
         assert_eq!(c.server.bind, "127.0.0.1");
+        assert_eq!(c.server.port, 8765); // what the extension suggests
         assert_eq!(c.limits.max_tool_turns, 25);
         assert_eq!(c.limits.max_history_chars, 200_000);
         assert_eq!(c.provider.kind, "mock");

@@ -15,7 +15,7 @@ If `libre-cr-code` is "an MCP server for any repo," `libre-cr-review` is "the as
   2. Generate bearer token if missing; write to `~/.config/libre-cr/token` (mode 0600).
   3. Open SQLite DB; run migrations.
   4. Spawn child `libre-cr-code` as MCP-over-stdio (or connect to configured external instance).
-  5. Bind HTTP listener on configured `127.0.0.1:<port>`. Default: ephemeral port; resolved port written to `~/.config/libre-cr/endpoint` for the extension to read.
+  5. Bind HTTP listener on configured `127.0.0.1:<port>`. Default: 8765, so that paired browsers keep working across restarts, or a free port if another program has it. The resolved port is written to `~/.config/libre-cr/endpoint` for the extension to read.
   6. If MCP server is enabled, set up stdio/SSE MCP handlers.
 - On shutdown: drain in-flight requests, gracefully close MCP child, flush SQLite. **Not built** — the daemon installs no signal handler, so `run_serve` simply awaits the server task and a `SIGTERM` ends the process abruptly. Per-connection cancellation *is* implemented (a client disconnect persists the partial turn); what is missing is process-level draining. Future work — the supervisor's graceful stop gives the daemon 5 s before `SIGKILL`, which it currently spends doing nothing.
 
@@ -717,7 +717,7 @@ Config file: `~/.config/libre-cr/review.toml`.
 ```toml
 [server]
 bind = "127.0.0.1"
-port = 0                       # 0 = ephemeral; resolved port written to endpoint file
+port = 8765                    # 0 = a free one per start; resolved port written to endpoint file
 endpoint_file = "~/.config/libre-cr/endpoint"
 token_file = "~/.config/libre-cr/token"
 extension_origin = ""          # written by extension on first-run pairing; informational only

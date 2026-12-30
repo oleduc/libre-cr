@@ -62,8 +62,8 @@ RUST_LOG=debug,libre_cr_review=trace cargo run -p libre-cr-review -- serve
 ```
 
 On startup `serve` writes three files the extension (and tests) discover it
-by: `~/.config/libre-cr/endpoint` (URL — the port is OS-assigned because the
-default `server.port` is `0`), `~/.config/libre-cr/token` (bearer token), and
+by: `~/.config/libre-cr/endpoint` (URL — port 8765 unless
+another program has it or `server.port` says otherwise), `~/.config/libre-cr/token` (bearer token), and
 `~/.config/libre-cr/install_key`. State lands in
 `~/.local/share/libre-cr-review/state.db` and
 `~/.local/share/libre-cr-code/` (see the state table in

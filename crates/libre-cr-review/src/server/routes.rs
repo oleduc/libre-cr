@@ -23,6 +23,7 @@ use tokio::net::TcpListener;
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::chat;
+use crate::config::DEFAULT_PORT;
 use crate::error::{Error, Result};
 use crate::storage::Severity;
 use crate::verbs::catalog_descriptors;
@@ -102,9 +103,20 @@ pub fn build_router(state: AppState) -> Router {
 }
 
 /// Bind, serve, return the addr + task handle. The task ends when the server stops.
+/// Serve on `bind`. When another program has the default port, any free one
+/// does: nobody asked for that one. A port the user picked fails instead.
 pub async fn serve(state: AppState, bind: SocketAddr) -> Result<ListenInfo> {
     let router = build_router(state);
-    let listener = TcpListener::bind(bind).await.map_err(Error::from)?;
+    let listener = match TcpListener::bind(bind).await {
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && bind.port() == DEFAULT_PORT => {
+            tracing::warn!(
+                "port {DEFAULT_PORT} is taken; using a free one, so browsers must be paired again"
+            );
+            TcpListener::bind((bind.ip(), 0)).await
+        }
+        bound => bound,
+    }
+    .map_err(Error::from)?;
     let addr = listener.local_addr().map_err(Error::from)?;
     // ConnectInfo so the pairing handler can rate-limit per source IP.
     // See `pair` + `PairingStore::record_failure`.

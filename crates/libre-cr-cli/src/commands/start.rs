@@ -37,9 +37,8 @@ pub async fn run(autostart: bool) -> Result<()> {
 
     // Remove any endpoint file left by a previous run *before* spawning, so
     // the watcher below announces the fresh daemon's port rather than a stale
-    // one (the daemon uses an ephemeral port by default, so the old contents
-    // are almost always wrong). Found by manual testing: the banner printed a
-    // dead endpoint from the prior session.
+    // one (they differ when the usual port is taken, or set to 0). Found by
+    // manual testing: the banner printed a dead endpoint from the prior session.
     if let Err(e) = std::fs::remove_file(paths::endpoint_file()) {
         if e.kind() != std::io::ErrorKind::NotFound {
             eprintln!(

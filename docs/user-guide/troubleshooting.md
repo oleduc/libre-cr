@@ -13,7 +13,7 @@ libre-cr logs -f   # live-tail the review daemon, code daemon, and supervisor lo
 | Symptom | Cause | Fix |
 |---|---|---|
 | Popup says "Not connected"; panel says "The daemon does not answer" | Daemon not running | `libre-cr start` (it runs in the foreground — keep its terminal open, or wrap it in your own service manager) |
-| Same, but `libre-cr status` says running | Port changed since pairing — the default config uses an OS-assigned port per start | Re-pair (`libre-cr pair`, then *Unpair* and *Pair* in the settings) with the new endpoint from `~/.config/libre-cr/endpoint`, or set a fixed `server.port` in `review.toml` ([Configuration](configuration.md#server)) |
+| Same, but `libre-cr status` says running | Port changed since pairing. Another program had 8765 when the daemon started, or `review.toml` says `port = 0`, which older versions wrote there | Re-pair (`libre-cr pair`, then *Unpair* and *Pair* in the settings) with the new endpoint from `~/.config/libre-cr/endpoint`. To keep it from changing, remove `port = 0`, or set a port that is free ([Configuration](configuration.md#server)) |
 | `status` shows "stale PID" | Daemon crashed or machine rebooted | `libre-cr start` clears the stale PID file and relaunches |
 | `start` exits with "crashed N times within 60s" | Review daemon failing at boot (bad config, port conflict) | `libre-cr logs` — look at the last lines of `libre-cr-review.log` |
 
