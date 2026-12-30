@@ -29,6 +29,11 @@ pub struct Guide {
     issued_by: Option<u32>,
     /// The extension in the checkout this program was built from.
     extension: Option<PathBuf>,
+    /// Rows hidden above the screen, in a terminal too small for a step.
+    scrolled: usize,
+    /// How far it can scroll, and the step that was drawn last.
+    hidden: usize,
+    drawn: Option<Step>,
 }
 
 impl Guide {
@@ -38,7 +43,20 @@ impl Guide {
             code: None,
             issued_by: None,
             extension,
+            scrolled: 0,
+            hidden: 0,
+            drawn: None,
         }
+    }
+
+    /// Scroll by rows, down when positive.
+    pub fn scroll(&mut self, rows: isize) {
+        self.scrolled = self.scrolled.saturating_add_signed(rows).min(self.hidden);
+    }
+
+    /// Whether some of it is out of sight.
+    pub fn scrolls(&self) -> bool {
+        self.hidden > 0
     }
 
     pub fn step(&self, setup: &Setup) -> Step {
@@ -75,8 +93,23 @@ impl Guide {
     }
 
     /// The guide in an area of this size. When there's no room for all of it,
-    /// only the current step.
-    pub fn rows(&self, snapshot: &Snapshot, width: u16, height: u16) -> Vec<Line<'static>> {
+    /// only the current step, which scrolls if that is still too much.
+    pub fn rows(&mut self, snapshot: &Snapshot, width: u16, height: u16) -> Vec<Line<'static>> {
+        let step = snapshot.setup.as_ref().map(|setup| self.step(setup));
+        if self.drawn != step {
+            self.drawn = step;
+            self.scrolled = 0;
+        }
+        let height = usize::from(height);
+        let mut shown = self.fitting(snapshot, width, height);
+        self.hidden = shown.len().saturating_sub(height);
+        self.scrolled = self.scrolled.min(self.hidden);
+        shown.drain(..self.scrolled);
+        shown.truncate(height);
+        shown
+    }
+
+    fn fitting(&self, snapshot: &Snapshot, width: u16, height: usize) -> Vec<Line<'static>> {
         let rows = |compact| -> Vec<_> {
             let lines = self.lines(snapshot, compact);
             lines
@@ -85,7 +118,7 @@ impl Guide {
                 .collect()
         };
         let all = rows(false);
-        if all.len() <= usize::from(height) {
+        if all.len() <= height {
             return all;
         }
         rows(true)
@@ -217,7 +250,7 @@ impl Guide {
         };
         if !build.is_empty() {
             let place = match dir {
-                Some(dir) => dir.display().to_string(),
+                Some(dir) => quoted(&dir.display().to_string()),
                 None => "extension".into(),
             };
             lines.extend([
@@ -252,6 +285,18 @@ impl Guide {
             " when it's loaded.".into(),
         ]));
         lines
+    }
+}
+
+/// A path to paste into a shell, in quotes if it needs them.
+fn quoted(path: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/\\:._-+@".contains(c);
+    if path.chars().all(plain) {
+        path.to_string()
+    } else if cfg!(windows) {
+        format!("\"{path}\"")
+    } else {
+        format!("'{}'", path.replace('\'', r"'\''"))
     }
 }
 
@@ -334,6 +379,19 @@ mod tests {
         guide.set_code(code(900_000), Some(7));
         now.review = Some(8);
         assert!(guide.needs_code(&now), "the daemon restarted");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_command_to_build_it_can_be_pasted() {
+        for path in ["/home/a/My Projects/libre-cr", "/a/it's $HOME"] {
+            let out = std::process::Command::new("sh")
+                .args(["-c", &format!("printf %s {}", quoted(path))])
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8(out.stdout).unwrap(), path);
+        }
+        assert_eq!(quoted("/home/a/libre-cr"), "/home/a/libre-cr");
     }
 
     #[test]

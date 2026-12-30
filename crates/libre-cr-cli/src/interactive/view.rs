@@ -6,6 +6,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Cell, Clear, Padding, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
+use unicode_width::UnicodeWidthChar;
 
 use super::guide::Step;
 use super::{App, Daemon, Tab, Then};
@@ -235,12 +236,24 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect) {
     if typed.is_empty() {
         frame.render_widget("Type a command, or help".dark_gray(), text);
     }
-    // Keep the cursor in sight in a line that's too long.
-    let cursor = Span::raw(app.input.before_cursor()).width() as u16;
-    let hidden = cursor.saturating_sub(text.width.saturating_sub(1));
-    frame.render_widget(Paragraph::new(typed).scroll((0, hidden)), text);
+    // Keep the cursor in sight in a line that's too long. In `usize`, because
+    // a pasted line can be longer than any screen.
+    let cursor = Span::raw(app.input.before_cursor()).width();
+    let room = usize::from(text.width).saturating_sub(1);
+    let mut hidden = 0;
+    let visible: String = typed
+        .chars()
+        .skip_while(|c| {
+            let hide = cursor - hidden.min(cursor) > room;
+            hidden += if hide { c.width().unwrap_or(0) } else { 0 };
+            hide
+        })
+        .take(room + 1)
+        .collect();
+    frame.render_widget(Paragraph::new(visible), text);
     if app.confirm.is_none() {
-        frame.set_cursor_position((text.x + cursor - hidden, text.y));
+        let x = cursor.saturating_sub(hidden).min(room) as u16;
+        frame.set_cursor_position((text.x + x, text.y));
     }
 }
 
@@ -275,8 +288,12 @@ fn hints(app: &App) -> Line<'static> {
         (Daemon::Ours(_), _) => "stop and quit",
         _ => "quit",
     };
+    let more: &[_] = match app.tab {
+        Tab::Setup if app.guide.scrolls() => &[("PgUp/PgDn", "scroll")],
+        _ => &[],
+    };
     let mut spans = Vec::new();
-    for (key, does) in keys.iter().chain(&[("Ctrl+C", quit)]) {
+    for (key, does) in more.iter().chain(keys).chain(&[("Ctrl+C", quit)]) {
         spans.push(Span::from(*key).bold());
         spans.push(format!(" {does}   ").dark_gray());
     }
@@ -411,6 +428,76 @@ mod tests {
         // Even with the build to do, and paths that wrap.
         assert!(shown.contains("pnpm build"), "{shown}");
         assert!(shown.contains("Press Enter when it's loaded."), "{shown}");
+    }
+
+    #[test]
+    fn a_step_too_tall_for_the_terminal_scrolls() {
+        let mut app = app();
+        let mut new = snapshot();
+        new.setup = Some(Setup {
+            paired: false,
+            model: None,
+            opened_pr: false,
+        });
+        app.handle(Msg::Status(Box::new(new)));
+        let first = screen(&mut app, 60, 20);
+        assert!(first.contains("Load the extension"), "{first}");
+        assert!(first.contains("PgUp/PgDn scroll"), "{first}");
+        assert!(!first.contains("Press Enter when"), "{first}");
+        let mut all = first;
+        for _ in 0..4 {
+            press(&mut app, KeyCode::PageDown);
+            all += &screen(&mut app, 60, 20);
+        }
+        assert!(all.contains("manifest.json"), "{all}");
+        let last = screen(&mut app, 60, 20);
+        assert!(last.contains("Press Enter when it's loaded."), "{last}");
+        // The next step starts at its top.
+        press(&mut app, KeyCode::PageUp);
+        app.guide.set_loaded(true);
+        assert!(screen(&mut app, 60, 20).contains("▸ 2"));
+    }
+
+    #[test]
+    fn a_very_long_line_shows_the_part_around_the_cursor() {
+        let mut app = app();
+        let line = format!("{}end", "x".repeat(65_533));
+        app.handle(Msg::Terminal(Event::Paste(line)));
+        assert!(screen(&mut app, 80, 24).contains("xxend "));
+        app.handle(Msg::Terminal(Event::Paste("界".repeat(9))));
+        assert!(screen(&mut app, 80, 24).contains("end界"));
+    }
+
+    #[test]
+    fn typing_logs_goes_back_to_the_newest_lines() {
+        let mut app = app();
+        (0..99).for_each(|i| app.log.note(&format!("line {i}")));
+        for typed in ["logs", "logs -f"] {
+            screen(&mut app, 80, 24);
+            press(&mut app, KeyCode::PageUp);
+            assert!(!screen(&mut app, 80, 24).contains("line 98"));
+            app.handle(Msg::Terminal(Event::Paste(typed.into())));
+            press(&mut app, KeyCode::Enter);
+            assert!(screen(&mut app, 80, 24).contains("line 98"), "{typed}");
+        }
+    }
+
+    #[test]
+    fn only_the_user_can_quit_without_waiting_for_the_daemon() {
+        let mut app = app();
+        let (cancel, mut cancelled) = tokio::sync::oneshot::channel();
+        app.daemon = Daemon::Ours(Some(cancel));
+        // What closing the terminal does.
+        for _ in 0..3 {
+            app.handle(Msg::Quit);
+        }
+        assert!(cancelled.try_recv().is_ok(), "the daemon is told to stop");
+        assert!(!app.done, "and waited for");
+        app.handle(Msg::Terminal(Event::Key(KeyEvent::new(
+            KeyCode::Char('c'),
+            KeyModifiers::CONTROL,
+        ))));
+        assert!(app.done);
     }
 
     #[test]

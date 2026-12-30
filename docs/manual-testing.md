@@ -39,7 +39,8 @@ pnpm test:e2e
 pnpm exec playwright install chromium   # one time
 pnpm test:browser
 
-# The parts that differ, in the Firefox you have installed (its own profile)
+# Only if you have Firefox: the parts that differ, in the one you have
+# installed (its own profile)
 pnpm test:firefox
 ```
 

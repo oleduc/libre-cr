@@ -42,6 +42,12 @@ export class Marionette {
     const id = ++this.lastId;
     const json = JSON.stringify([0, id, command, params]);
     return new Promise<T>((resolve, reject) => {
+      // "close" has been, and will reject nothing sent after it. A write that
+      // fails makes it follow.
+      if (this.socket.destroyed) {
+        reject(new Error("Firefox closed the connection"));
+        return;
+      }
       this.pending.set(id, { resolve: resolve as Pending["resolve"], reject });
       this.socket.write(`${Buffer.byteLength(json)}:${json}`);
     });

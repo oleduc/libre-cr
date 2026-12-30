@@ -177,7 +177,7 @@ impl App {
             Msg::Terminal(Event::Paste(text)) if self.confirm.is_none() => self.input.insert(&text),
             // Resizing redraws, as everything does.
             Msg::Terminal(_) | Msg::Tick => {}
-            Msg::Quit => self.quit(),
+            Msg::Quit => self.leave(),
             Msg::Log(lines) => lines.into_iter().for_each(|line| self.log.log_line(line)),
             Msg::Status(snapshot) => self.update(*snapshot),
             Msg::Note(text) => self.log.note(&text),
@@ -373,11 +373,21 @@ impl App {
         });
     }
 
-    fn quit(&mut self) {
-        // The second time, don't wait for the daemon: it is killed.
-        if self.then == Then::Quit || !self.stop_ours(Then::Quit) {
+    /// Close the view once our daemon has stopped. Closing the terminal asks
+    /// for this several times over.
+    fn leave(&mut self) {
+        if !self.stop_ours(Then::Quit) {
             self.done = true;
         }
+    }
+
+    /// The user's own wish. The second time, don't wait for the daemon: it is
+    /// killed.
+    fn quit(&mut self) {
+        if self.then == Then::Quit {
+            self.done = true;
+        }
+        self.leave();
     }
 
     // --- the keyboard -----------------------------------------------------
@@ -409,6 +419,8 @@ impl App {
             }
             KeyCode::PageUp if self.tab == Tab::Log => self.log.scroll_pages(1),
             KeyCode::PageDown if self.tab == Tab::Log => self.log.scroll_pages(-1),
+            KeyCode::PageUp if self.tab == Tab::Setup => self.guide.scroll(-5),
+            KeyCode::PageDown if self.tab == Tab::Setup => self.guide.scroll(5),
             KeyCode::Up if shift && self.tab == Tab::Log => self.log.scroll(1),
             KeyCode::Down if shift && self.tab == Tab::Log => self.log.scroll(-1),
             KeyCode::Up if empty && self.tab == Tab::Browsers => self.browsers.select_previous(),
@@ -438,7 +450,13 @@ impl App {
                 }
                 return;
             }
-            Typed::Show(tab) => return self.show(tab),
+            Typed::Show(tab) => {
+                // `logs` is about the newest lines.
+                if tab == Tab::Log {
+                    self.log.follow();
+                }
+                return self.show(tab);
+            }
             Typed::Quit => return self.quit(),
             _ => {}
         }
@@ -597,7 +615,7 @@ pub async fn run(notice: Option<&str>) -> Result<()> {
     while !app.done {
         if terminal.draw(|frame| view::draw(frame, &mut app)).is_err() {
             // The terminal is gone. The daemon still has to be stopped.
-            app.quit();
+            app.leave();
         }
         let Some(msg) = rx.recv().await else {
             break;

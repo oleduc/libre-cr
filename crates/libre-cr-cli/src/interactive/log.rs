@@ -271,7 +271,10 @@ mod tests {
         ));
         let rows = text(log.rows(60, 9));
         assert_eq!(rows.len(), 2, "{rows:?}");
-        assert!(rows[0].contains("December 30"), "{rows:?}");
+        // Another day in some time zones.
+        let at: DateTime<Utc> = "2026-12-30T20:08:57Z".parse().unwrap();
+        let day = at.with_timezone(&Local).format("%B %-d").to_string();
+        assert!(rows[0].contains(&day), "{rows:?}");
         assert!(rows[1].ends_with(" review INFO listening"), "{rows:?}");
         assert!(!rows[1].contains("2026"), "{rows:?}");
     }

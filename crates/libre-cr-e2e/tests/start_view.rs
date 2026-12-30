@@ -96,9 +96,28 @@ impl Home {
     }
 }
 
+/// A program that doesn't outlive the test, however that ends.
+struct Program(Child);
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        // Asked nicely, it stops its daemon too.
+        let _ = kill(Pid::from_raw(self.0.id() as i32), Signal::SIGTERM);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while matches!(self.0.try_wait(), Ok(None)) {
+            if std::time::Instant::now() > deadline {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
 /// A program running in a terminal, and what that terminal shows.
 struct Terminal {
-    child: Child,
+    program: Program,
     keyboard: File,
     parser: Arc<Mutex<vt100::Parser>>,
     closed: Arc<AtomicBool>,
@@ -134,7 +153,7 @@ impl Terminal {
                 Ok(())
             });
         }
-        let child = command.spawn().unwrap();
+        let program = Program(command.spawn().unwrap());
         drop(pty.slave);
         let parser = Arc::new(Mutex::new(vt100::Parser::new(ROWS, COLS, 0)));
         let keyboard = File::from(pty.master);
@@ -152,7 +171,7 @@ impl Terminal {
             }
         });
         Self {
-            child,
+            program,
             keyboard,
             parser,
             closed,
@@ -196,7 +215,7 @@ impl Terminal {
     /// Wait for the program to end, and check that it cleaned up the terminal.
     async fn ends(&mut self) -> String {
         let deadline = give_up_at();
-        while self.child.try_wait().unwrap().is_none() {
+        while self.program.0.try_wait().unwrap().is_none() {
             assert!(
                 std::time::Instant::now() < deadline,
                 "still running:\n{}",
@@ -204,21 +223,13 @@ impl Terminal {
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        assert!(self.child.wait().unwrap().success());
+        assert!(self.program.0.wait().unwrap().success());
         let screen = self.shows("libre-cr: st").await;
         let parser = self.parser.lock().unwrap();
         assert!(!parser.screen().alternate_screen(), "left the full screen");
         assert!(!parser.screen().bracketed_paste());
         assert!(!parser.screen().hide_cursor(), "shows the cursor");
         screen
-    }
-}
-
-impl Drop for Terminal {
-    fn drop(&mut self) {
-        // Asked nicely, it stops its daemon too.
-        let _ = kill(Pid::from_raw(self.child.id() as i32), Signal::SIGTERM);
-        let _ = self.child.wait();
     }
 }
 
@@ -372,7 +383,7 @@ async fn closing_the_terminal_stops_the_daemon() {
     let daemon = home.pid("review").unwrap();
     t.close();
     let deadline = give_up_at();
-    while t.child.try_wait().unwrap().is_none() {
+    while t.program.0.try_wait().unwrap().is_none() {
         assert!(std::time::Instant::now() < deadline, "still running");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -400,7 +411,7 @@ async fn in_the_background_there_is_no_view() {
     assert!(!t.parser.lock().unwrap().screen().alternate_screen());
     let stop = home.command(&["stop"]).output().unwrap();
     assert!(stop.status.success());
-    assert!(t.child.wait().unwrap().success());
+    assert!(t.program.0.wait().unwrap().success());
 }
 
 /// Service managers and scripts get plain text.
@@ -408,12 +419,10 @@ async fn in_the_background_there_is_no_view() {
 async fn without_a_terminal_there_is_no_view() {
     let home = Home::new();
     let log = home.dir.path().join("out");
-    let mut child = home
-        .command(&["start"])
-        .stdin(Stdio::null())
-        .stdout(File::create(&log).unwrap())
-        .spawn()
-        .unwrap();
+    let mut command = home.command(&["start"]);
+    command.stdin(Stdio::null());
+    command.stdout(File::create(&log).unwrap());
+    let mut program = Program(command.spawn().unwrap());
     let out = || std::fs::read_to_string(Path::new(&log)).unwrap();
     let deadline = give_up_at();
     while !out().contains("Run `libre-cr pair`") {
@@ -421,6 +430,6 @@ async fn without_a_terminal_there_is_no_view() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(!out().contains('\u{1b}'));
-    kill(Pid::from_raw(child.id() as i32), Signal::SIGTERM).unwrap();
-    assert!(child.wait().unwrap().success());
+    kill(Pid::from_raw(program.0.id() as i32), Signal::SIGTERM).unwrap();
+    assert!(program.0.wait().unwrap().success());
 }

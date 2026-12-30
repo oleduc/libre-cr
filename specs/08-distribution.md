@@ -138,7 +138,8 @@ a pipe or `start &` needs.
   Opens by itself until a browser has paired (`paired` in `GET /v1/config`).
   Only the first step needs the user to say it's done; the daemon knows about
   the others. The pairing code is renewed before it runs out and when the
-  daemon was replaced.
+  daemon was replaced. A terminal too small for all steps shows the current one,
+  which scrolls if it still doesn't fit.
 - **Command line**: `libre-cr` commands, run as separate processes so that they
   behave as they do elsewhere. `start`, `stop` and `restart` act on the
   supervisor in this process. `uninstall` is refused: it asks for confirmation
