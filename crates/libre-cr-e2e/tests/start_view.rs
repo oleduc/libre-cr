@@ -294,7 +294,7 @@ async fn browsers_can_be_unpaired_from_their_tab() {
     t.press(BACKSPACE);
     t.shows("Unpair Firefox on Linux?").await;
     t.press("y");
-    t.shows("No browser is paired.").await;
+    t.shows("No browser to show.").await;
     let left = home.api("GET", "/v1/browsers", json!({})).await;
     assert_eq!(left["browsers"], json!([]));
 }

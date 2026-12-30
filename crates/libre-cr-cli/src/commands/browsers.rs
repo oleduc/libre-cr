@@ -11,7 +11,9 @@ use crate::daemon::{Daemon, Refused};
 pub async fn list() -> Result<()> {
     let browsers = fetch().await?;
     if browsers.is_empty() {
-        println!("No browser is paired. Run `libre-cr pair` to pair one.");
+        println!("No browser to show. One that paired with an older version appears here the");
+        println!("next time you use it: reload a pull request in it.");
+        println!("To pair another, run `libre-cr pair`.");
         return Ok(());
     }
     let width = browsers.iter().map(|b| b.name.len()).max().unwrap_or(0);

@@ -171,7 +171,10 @@ fn draw_browsers(frame: &mut Frame, app: &mut App, area: Rect) {
             (None, Some(_)) => {
                 "This daemon is older and doesn't list browsers. `restart` after updating it."
             }
-            _ => "No browser is paired. `setup` shows how, and `pair` gives a code.",
+            _ => {
+                "No browser to show. One that paired with an older version appears here the next \
+                 time you use it: reload a pull request in it. To pair another, type `pair`."
+            }
         };
         frame.render_widget(
             Paragraph::new(text.dark_gray()).wrap(Wrap { trim: false }),

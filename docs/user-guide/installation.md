@@ -120,7 +120,7 @@ libre-cr browsers      # name, when it was paired, when it was last active
 libre-cr unpair 3      # shuts out number 3 of that list
 ```
 
-Browsers that were paired with a version that didn't have this list still work. They show as one entry, *Browsers paired earlier*, because they all have the same token; unpairing it shuts them all out. Pair them again to see them one by one.
+Browsers that were paired with a version that didn't have this list still work. They show as one entry, *Browsers paired earlier*, because they all have the same token. The entry appears once you use one of them, for example by reloading a pull request. Unpairing it shuts them all out. Pair them again to see them one by one.
 
 The settings page also understands a pairing deep-link (`options.html#pair?endpoint=…&code=…&auto=1`) that pre-fills or auto-completes the form; manual paste always works.
 
