@@ -8,7 +8,7 @@
 // `05-browser-extension.md` § Transport from a Content Script for why
 // these two concerns are decoupled in tests.
 
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { launchWithExtension } from "../helpers/browser";
 import { startDaemon, type DaemonHandle } from "../helpers/daemon";
 
@@ -96,6 +96,38 @@ test.describe("pairing flow", () => {
       await expect(optionsPage.getByTestId("daemon-status")).toHaveText("Connected");
     } finally {
       await browser.context.close();
+    }
+  });
+
+  test("two browsers pair with one daemon, and unpairing one leaves the other", async () => {
+    const issued = await fetch(`${daemon.endpoint}/v1/pair/issue`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${daemon.token}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const { code: secondCode } = (await issued.json()) as { code: string };
+
+    // Two profiles share nothing, like two different browsers.
+    const browsers = await Promise.all([launchWithExtension(), launchWithExtension()]);
+    try {
+      const settings = [];
+      for (const [i, code] of [daemon.pairingCode, secondCode].entries()) {
+        const page = await browsers[i]!.context.newPage();
+        await page.goto(
+          `chrome-extension://${browsers[i]!.extensionId}/options.html` +
+            `#pair?endpoint=${encodeURIComponent(daemon.endpoint)}&code=${code}&auto=1`,
+        );
+        await expect(page.getByTestId("daemon-status")).toHaveText("Connected");
+        settings.push(page);
+      }
+      const [first, second] = settings as [Page, Page];
+
+      await second.getByRole("button", { name: "Unpair" }).click();
+      await expect(second.getByRole("button", { name: "Pair" })).toBeVisible();
+      await first.reload();
+      await expect(first.getByTestId("daemon-status")).toHaveText("Connected");
+    } finally {
+      await Promise.all(browsers.map((b) => b.context.close()));
     }
   });
 

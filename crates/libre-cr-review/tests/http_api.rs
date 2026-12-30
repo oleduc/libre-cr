@@ -345,6 +345,42 @@ async fn pair_issue_then_redeem_against_running_daemon() {
     assert!(h.pairing.is_empty().await);
 }
 
+/// A second browser must not cost the first one its access, whichever code is
+/// used first.
+#[tokio::test]
+async fn several_browsers_pair_with_one_daemon() {
+    let h = common::start_server_default().await;
+    let c = reqwest::Client::new();
+    let for_chrome = h.pairing.issue().await;
+    let for_firefox = h.pairing.issue().await;
+
+    let mut tokens = Vec::new();
+    for (code, origin) in [
+        (for_firefox, "moz-extension://1b2c"),
+        (for_chrome, "chrome-extension://abc"),
+    ] {
+        let resp = c
+            .post(url(h.addr, "/v1/pair"))
+            .json(&json!({"code": code, "extension_origin": origin}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200, "{origin}");
+        let body: serde_json::Value = resp.json().await.unwrap();
+        assert_eq!(body["extension_origin"], origin);
+        tokens.push(body["token"].as_str().unwrap().to_string());
+    }
+    for token in tokens {
+        let resp = c
+            .get(url(h.addr, "/v1/sessions"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+    }
+}
+
 #[tokio::test]
 async fn pair_redeem_rate_limited_after_five_failures() {
     // I11: five wrong-code POSTs from the same source IP trip a per-IP

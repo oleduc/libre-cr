@@ -184,6 +184,7 @@ way you found it.
 - [ ] An unpaired PR page says so, and its button opens the settings in their own tab. So do ⋮ → Settings and the popup's gear
 - [ ] A wrong code shows an error; a fresh `libre-cr pair` code pairs, and the open PR page carries on without a reload
 - [ ] Unpair works, and the panel notices
+- [ ] A second browser pairs with its own code, sees the same conversation, and unpairing it leaves the first one paired
 - [ ] With the daemon stopped, the page says so, and "Try again" works once it runs again
 - [ ] Each provider shows only the fields it uses
 - [ ] A wrong API key is refused before saving; a good one fills the list of models

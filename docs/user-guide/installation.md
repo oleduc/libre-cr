@@ -101,6 +101,8 @@ Then, in the browser:
 
 The code is single-use, expires after 15 minutes, and is only valid while the daemon is running. On success the daemon hands the extension its bearer token, which every later request carries.
 
+**More than one browser** (or browser profile): run `libre-cr pair` again and pair each one with its own code. They share the daemon, so its settings and your conversations are the same in all of them. A message sent from one browser shows in another once you reload the page there. *Unpair* only affects the browser you click it in.
+
 The settings page also understands a pairing deep-link (`options.html#pair?endpoint=…&code=…&auto=1`) that pre-fills or auto-completes the form; manual paste always works.
 
 ## 5. Verify
