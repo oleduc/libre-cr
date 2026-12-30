@@ -55,13 +55,23 @@ cp target/release/{libre-cr,libre-cr-review,libre-cr-code} ~/.local/bin/
 libre-cr start
 ```
 
-Notes on what you'll see:
+This starts the daemons and opens a full-screen view of them. Keep that terminal open: quitting the view stops them. Until a first browser is paired, it opens on a **setup guide** that covers steps 3 and 4 below and ticks them off as you go.
 
-- The supervisor runs **in the foreground** — keep that terminal open (or use your own service manager; OS-level autostart via `--autostart` is a stub for now and just prints guidance).
-- Within a few seconds it prints the daemon's endpoint (`http://127.0.0.1:8765`, unless another program has that port) and the path to the bearer token file.
-- Config lands in `~/.config/libre-cr/`, logs in `~/.local/state/libre-cr/log/`.
+At the top is the daemon's state, address and uptime. Below are three tabs; **Tab** goes to the next one:
 
-`libre-cr stop`, `libre-cr restart`, and `libre-cr status` work from any other terminal.
+| Tab | What it shows |
+|---|---|
+| Log | The logs of both daemons and the supervisor, as they are written, and the output of the commands you type. PgUp and PgDn scroll |
+| Browsers | The paired browsers, and when each was last active. Select one with ↑ and ↓; Delete unpairs it |
+| Setup | The setup guide |
+
+At the bottom is a command line. It takes the `libre-cr` commands (`pair`, `doctor`, `status`…), without the `libre-cr`. Tab completes, ↑ and ↓ go through what you typed before, and `help` lists everything. `stop` stops the daemons and leaves the view open; `quit` or Ctrl+C also closes it.
+
+If the daemons are already running, `libre-cr start` opens the view on those, and quitting leaves them running. `libre-cr stop`, `restart` and `status` work from any other terminal too.
+
+Without a terminal, such as under a service manager, in a pipe or in the background (`libre-cr start &`), there is no view: it prints the daemon's endpoint and keeps running. (OS-level autostart via `--autostart` is a stub for now and just prints guidance.)
+
+The endpoint is `http://127.0.0.1:8765`, unless another program has that port. Config lands in `~/.config/libre-cr/`, logs in `~/.local/state/libre-cr/log/`.
 
 ## 3. Build and load the extension
 
@@ -80,7 +90,7 @@ Until the extension ships on the Web Store / AMO, this unpacked load is the supp
 
 ## 4. Pair the extension with the daemon
 
-With the daemon running:
+The setup guide shows a code by itself. Any other time, with the daemon running, type `pair` in the view or run this in another terminal:
 
 ```sh
 libre-cr pair
@@ -90,7 +100,7 @@ This asks the **running** daemon to mint a one-time pairing code, and prints it 
 
 ```
 Endpoint:     http://127.0.0.1:8765
-Pairing code: 483-291
+Pairing code: 70a4cb8e8186
 ```
 
 Then, in the browser:
@@ -99,9 +109,18 @@ Then, in the browser:
 2. Enter the **endpoint** and the **pairing code**. The endpoint is pre-filled with the usual one; change it if `libre-cr pair` printed another.
 3. Click *Pair*. The rest of the settings shows up, starting with the [model](configuration.md#picking-a-model). A PR page that was already open carries on by itself.
 
-The code is single-use, expires after 15 minutes, and is only valid while the daemon is running. On success the daemon hands the extension its bearer token, which every later request carries.
+The code is single-use, expires after 15 minutes, and is only valid while the daemon is running. On success the daemon hands the browser a token of its own, which every later request carries.
 
 **More than one browser** (or browser profile): run `libre-cr pair` again and pair each one with its own code. They share the daemon, so its settings and your conversations are the same in all of them. A message sent from one browser shows in another once you reload the page there. *Unpair* only affects the browser you click it in.
+
+**Which browsers are paired** is in the Browsers tab, or:
+
+```sh
+libre-cr browsers      # name, when it was paired, when it was last active
+libre-cr unpair 3      # shuts out number 3 of that list
+```
+
+Browsers that were paired with a version that didn't have this list still work. They show as one entry, *Browsers paired earlier*, because they all have the same token; unpairing it shuts them all out. Pair them again to see them one by one.
 
 The settings page also understands a pairing deep-link (`options.html#pair?endpoint=…&code=…&auto=1`) that pre-fills or auto-completes the form; manual paste always works.
 

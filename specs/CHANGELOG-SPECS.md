@@ -508,6 +508,14 @@ longer has to know that to find them.
 |---|---|---|---|
 | `02`, `05`, `08` | Firefox 121 and Manifest V3, never tried | Firefox 140 and Manifest V2, with an automated test | Changed |
 
+## 2026-12-30 — a view for `libre-cr start`, and a list of browsers
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `08` § The Interactive View | `start` printed a summary and held the terminal | In a terminal it opens a full-screen view with status, log, browsers, a setup guide and a command line. Elsewhere it is as before | Added |
+| `08` § Wrapper CLI Surface | `start` said "already running" | In a terminal it opens the view on the daemon that runs | Changed |
+| `04` § Pairing | Every browser got the daemon's own token | Each gets its own, so they can be listed and unpaired one by one: `GET /v1/browsers`, `DELETE /v1/browsers/:id`. Browsers paired before keep working, as one entry | Changed |
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

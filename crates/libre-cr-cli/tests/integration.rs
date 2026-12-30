@@ -288,7 +288,7 @@ async fn start_treats_a_live_supervisor_as_already_running() {
     let me = std::process::id();
     proc::write_pid_file(&supervisor_pid_file, me).unwrap();
 
-    let existing = start::resolve_existing(&supervisor_pid_file, &review_pid_file)
+    let existing = start::resolve_existing(&supervisor_pid_file, &review_pid_file, |_| {})
         .await
         .unwrap();
 
@@ -312,7 +312,7 @@ async fn start_clears_an_orphaned_daemon_instead_of_calling_it_running() {
     let review_pid = review.id();
     proc::write_pid_file(&review_pid_file, review_pid).unwrap();
 
-    let existing = start::resolve_existing(&supervisor_pid_file, &review_pid_file)
+    let existing = start::resolve_existing(&supervisor_pid_file, &review_pid_file, |_| {})
         .await
         .unwrap();
 

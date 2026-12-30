@@ -92,8 +92,9 @@ You can add a `delay_ms = <n>` to any script entry to simulate streaming latency
 
 ### 3. Start the daemons
 
-`libre-cr start` runs the supervisor in the **foreground** — leave it running
-and use a second terminal for the rest.
+`libre-cr start` opens a view of the daemons. Leave it open; `libre-cr`
+commands can be typed in it, or run in a second terminal. If no browser was
+paired yet, its setup guide covers steps 4 and 5.
 
 ```sh
 libre-cr start
@@ -188,6 +189,7 @@ way you found it.
 - [ ] A wrong code shows an error; a fresh `libre-cr pair` code pairs, and the open PR page carries on without a reload
 - [ ] Unpair works, and the panel notices
 - [ ] A second browser pairs with its own code, sees the same conversation, and unpairing it leaves the first one paired
+- [ ] A browser unpaired in the terminal says "Pair again"
 - [ ] With the daemon stopped, the page says so, and "Try again" works once it runs again
 - [ ] Each provider shows only the fields it uses
 - [ ] A wrong API key is refused before saving; a good one fills the list of models
@@ -270,7 +272,11 @@ way you found it.
 
 ### CLI
 
-- [ ] `status`, `doctor`, `logs`, `pair`, `restart` and `stop` do what they say
+- [ ] `status`, `doctor`, `logs`, `pair`, `browsers`, `unpair`, `restart` and `stop` do what they say
+- [ ] The first `libre-cr start` opens on the setup guide. Its code pairs, and each step ticks itself off
+- [ ] In the view: the log moves, Tab changes tabs, commands run, and a browser can be unpaired. It is readable in a light and a dark terminal, and in a small window
+- [ ] `libre-cr start` in a second terminal shows the same daemon, and quitting there leaves it running. Quitting the first one stops it, and the terminal is as it was before
+- [ ] Closing the terminal window stops the daemon
 
 ---
 

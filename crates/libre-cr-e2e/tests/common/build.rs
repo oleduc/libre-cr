@@ -5,8 +5,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
 
-/// Build workspace binary `name` (its package has the same name) and return
-/// its path, or `None` if the build failed. Built once per test process.
+/// Build workspace binary `name` and return its path, or `None` if the build failed. Built once per test process.
 ///
 /// The path comes from Cargo's own build output. Deriving it from
 /// `current_exe()` broke when Cargo moved test executables out of
@@ -24,8 +23,14 @@ pub fn built_bin(name: &str) -> Option<PathBuf> {
 
 fn build(name: &str) -> Option<PathBuf> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    // The daemons' packages are named after them.
+    let package = if name == "libre-cr" {
+        "libre-cr-cli"
+    } else {
+        name
+    };
     let out = match Command::new(&cargo)
-        .args(["build", "-p", name, "--bin", name])
+        .args(["build", "-p", package, "--bin", name])
         .arg("--message-format=json-render-diagnostics")
         .output()
     {

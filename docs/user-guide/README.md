@@ -22,11 +22,13 @@ git clone https://github.com/oleduc/libre-cr && cd libre-cr
 cargo build --release                       # builds libre-cr, libre-cr-review, libre-cr-code
 export PATH="$PWD/target/release:$PATH"     # or copy the three binaries somewhere on PATH
 cd extension && pnpm install && pnpm build  # builds the extension to .output/chrome-mv3/
-libre-cr start                              # runs in the foreground; keep this terminal open
+libre-cr start                              # keep this terminal open
 ```
 
+The setup guide that opens walks you through steps 1 to 4:
+
 1. **Load the extension**: in Chrome, open `chrome://extensions`, enable *Developer mode*, click *Load unpacked*, and pick `extension/.output/chrome-mv3/`.
-2. **Pair**: in a second terminal run `libre-cr pair`, then click the toolbar icon → *Set up*, enter the endpoint and the one-time code it printed, and click *Pair*.
+2. **Pair**: press Enter in the guide for a one-time code, then click the toolbar icon → *Set up*, enter the endpoint and the code, and click *Pair*.
 3. **Configure a provider**: on the same page, under *Model*, pick a provider, enter its API key (or sign in, for ChatGPT), pick a model and save. Changes apply immediately — no restart. (Or stay on the default `mock` provider for a key-less smoke test; see [Configuration](configuration.md#mock-provider-mode).)
 4. **Open a GitHub PR** and click the floating Libre CR button. The daemon prepares a worktree for the PR head in the background.
 5. **Select a line in the diff** and write a message, or pick one under *Actions* (e.g. *Explain*). The answer streams into the panel. Save conclusions as notes, then export them as a Markdown review draft.

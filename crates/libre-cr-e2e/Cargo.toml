@@ -31,3 +31,7 @@ tokio-tungstenite = "0.30"
 reqwest = { workspace = true }
 tempfile = { workspace = true }
 futures = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+nix = { version = "0.32", features = ["signal", "process", "term"] }
+vt100 = "0.16"

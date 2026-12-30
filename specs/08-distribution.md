@@ -80,8 +80,11 @@ Standard Web Store / Add-ons install. The extension is independent of the binari
 
 ## First-Run Flow
 
+In a terminal, `libre-cr start` opens the view described in § The Interactive
+View, on its setup guide. Elsewhere it prints:
+
 ```
-$ libre-cr start
+$ libre-cr start | cat
 libre-cr v0.1.0
   ✓ libre-cr-review started (PID 4012) on http://127.0.0.1:8765
   ✓ libre-cr-code  started (PID 4013) via stdio
@@ -105,17 +108,48 @@ The pairing dance described in `04-review-daemon.md` and `05-browser-extension.m
 The port is 8765 unless another program has it or `[server] port` says otherwise. The endpoint file is the authority, and `start` removes any stale one before spawning so the banner cannot report a dead port.
 
 ```
-libre-cr start [--autostart]      Start both daemons (idempotent); --autostart only prints a notice today
+libre-cr start [--autostart]      Start both daemons and open the view, or open it on the ones that run; --autostart only prints a notice today
 libre-cr stop                     Stop both daemons gracefully
 libre-cr restart
 libre-cr status                   Show health, version, ports, PIDs
 libre-cr logs [-f]                Tail both daemons' logs
 libre-cr pair                     Print the endpoint and a pairing code from the running daemon (POST /v1/pair/issue)
+libre-cr browsers                 List the paired browsers
+libre-cr unpair <No.>             Shut one out
 libre-cr doctor                   Diagnose: git, binaries on PATH, file perms, endpoint format
 libre-cr update                   Check for updates; apply if user confirms
 libre-cr version
 libre-cr uninstall                Stop daemons, prompt before removing data
 ```
+
+## The Interactive View
+
+`libre-cr start` and `libre-cr restart` open it when stdin and stdout are a
+terminal this process is in the foreground of, and `TERM` isn't `dumb`.
+Otherwise they print and hold the foreground, which is what a service manager,
+a pipe or `start &` needs.
+
+- **Status**: state, endpoint, uptime, restarts, versions and PIDs. Uptime and
+  restarts come from `supervisor.log`, so they are right for a daemon that was
+  started elsewhere too.
+- **Log**: the three log files merged, plus the output of typed commands.
+- **Browsers**: `GET /v1/browsers`, with unpairing after a confirmation.
+- **Setup**: load the extension, pair it, choose a model, open a pull request.
+  Opens by itself until a browser has paired (`paired` in `GET /v1/config`).
+  Only the first step needs the user to say it's done; the daemon knows about
+  the others. The pairing code is renewed before it runs out and when the
+  daemon was replaced.
+- **Command line**: `libre-cr` commands, run as separate processes so that they
+  behave as they do elsewhere. `start`, `stop` and `restart` act on the
+  supervisor in this process. `uninstall` is refused: it asks for confirmation
+  and would remove the files of the process it runs in.
+
+**Whose daemon it is decides what leaving does.** A view that started the
+daemon is its supervisor: quitting, `SIGTERM` and a closed terminal all stop the
+daemon first. A view opened on a running install only watches it. There,
+`restart` ends the review daemon and lets its own supervisor replace it, so it
+stays with the process that started it, and `stop` does what `libre-cr stop`
+does.
 
 ## Supervision Model
 
@@ -126,7 +160,7 @@ The wrapper supervises both daemons. Failure handling:
 
 Two layers of supervision because the user-facing process (`libre-cr-review`) cares about `libre-cr-code` for every operation; the wrapper cares about the user-facing process. Both are well-tested patterns.
 
-`libre-cr start` runs the supervisor **in the foreground** — it does not daemonize itself. After printing the first-run summary it holds the terminal, supervising the review daemon and honoring `SIGTERM`/`SIGINT` for graceful shutdown. Turning it into a background service is the platform service manager's job: `brew services` (macOS), `systemd --user` (Linux), or Task Scheduler (Windows). Double-forking ourselves is fragile across platforms and intentionally avoided.
+`libre-cr start` runs the supervisor **in the foreground** — it does not daemonize itself. It holds the terminal, supervising the review daemon and honoring `SIGTERM`/`SIGINT` for graceful shutdown. Turning it into a background service is the platform service manager's job: `brew services` (macOS), `systemd --user` (Linux), or Task Scheduler (Windows). Double-forking ourselves is fragile across platforms and intentionally avoided.
 
 **Two pid files, and only one of them is the install.** The supervisor records
 the review daemon's pid in `run/review.pid` — that pid changes on every

@@ -6,7 +6,9 @@
 
 pub mod commands;
 pub mod config;
+pub mod daemon;
 pub mod doctor;
+pub mod interactive;
 pub mod logs;
 pub mod paths;
 pub mod proc;
@@ -45,6 +47,13 @@ pub enum Command {
     },
     /// Generate a one-time pairing code.
     Pair,
+    /// List the paired browsers.
+    Browsers,
+    /// Shut a paired browser out.
+    Unpair {
+        /// Its number in `libre-cr browsers`.
+        id: i64,
+    },
     /// Diagnose: ports, file perms, code-daemon health.
     Doctor,
     /// Check for updates; apply if user confirms.
@@ -61,8 +70,14 @@ pub enum Command {
 
 /// Top-level entrypoint used by `main` and integration tests.
 pub async fn run() -> anyhow::Result<()> {
-    init_tracing();
     let cli = Cli::parse();
+    // Anything written to stderr would land in the middle of the full-screen
+    // view, so that one runs without tracing output.
+    let opens_view = matches!(cli.command, Command::Start { .. } | Command::Restart)
+        && interactive::has_terminal();
+    if !opens_view {
+        init_tracing();
+    }
     dispatch(cli.command).await
 }
 
@@ -75,6 +90,8 @@ pub async fn dispatch(cmd: Command) -> anyhow::Result<()> {
         Command::Status => commands::status::run().await,
         Command::Logs { follow, lines } => commands::logs::run(follow, lines).await,
         Command::Pair => commands::pair::run().await,
+        Command::Browsers => commands::browsers::list().await,
+        Command::Unpair { id } => commands::browsers::unpair(id).await,
         Command::Doctor => commands::doctor::run().await,
         Command::Update => commands::update::run().await,
         Command::Uninstall { force } => commands::uninstall::run(force).await,

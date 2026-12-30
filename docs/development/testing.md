@@ -12,6 +12,7 @@ goes*: test at the lowest layer that can actually catch the bug.
 | E2E: `mcp_consumer` | `crates/libre-cr-e2e/tests/mcp_consumer.rs` | spawns real `libre-cr-code` | the full MCP consumer contract: handshake, tool schemas, every tool against a real git fixture repo |
 | E2E: `http_consumer` | `crates/libre-cr-e2e/tests/http_consumer.rs` | spawns real `libre-cr-review` (+ `libre-cr-code`) | the extension's view: pairing, sessions, messages over WS, scripted provider streams, presentation frames |
 | E2E: `spawned_smoke` | `crates/libre-cr-e2e/tests/spawned_smoke.rs` | spawns both binaries | supervision/restart behavior, daemon lifecycle |
+| E2E: `start_view` | `crates/libre-cr-e2e/tests/start_view.rs` | runs the real `libre-cr start` in a pseudo-terminal, with both daemons (not on Windows) | the full-screen view: setup guide, tabs, commands, attaching, and leaving the terminal and the daemons in order |
 
 ```sh
 cargo test --workspace                 # everything (CI runs this with --all-features)

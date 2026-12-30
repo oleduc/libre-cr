@@ -7,46 +7,38 @@
 //! `/v1/pair/issue` so the code lands where it can actually be redeemed.
 
 use anyhow::Result;
+use libre_cr_common::http_api::PairIssueResponse;
 
-use crate::config as cfg;
+use crate::daemon::Daemon;
+
+/// A one-time code, and where to enter it.
+#[derive(Debug, Clone)]
+pub struct PairingCode {
+    pub endpoint: String,
+    pub code: String,
+    pub expires_at_epoch_ms: i64,
+}
 
 pub async fn run() -> Result<()> {
-    let endpoint = cfg::read_endpoint()?.ok_or_else(|| {
-        anyhow::anyhow!(
-            "no daemon endpoint at {}. Run `libre-cr start` first.",
-            crate::paths::endpoint_file().display()
-        )
-    })?;
-    let token = cfg::read_token()?.ok_or_else(|| {
-        anyhow::anyhow!(
-            "no daemon token at {}. Run `libre-cr start` first.",
-            crate::paths::token_file().display()
-        )
-    })?;
-    let url = format!("{}/v1/pair/issue", endpoint.trim_end_matches('/'));
-    let resp = reqwest::Client::new()
-        .post(&url)
-        .bearer_auth(&token)
-        // Ask for the daemon's maximum (15 min): loading an extension and
-        // filling the form routinely took longer than the 5-minute default.
-        .json(&serde_json::json!({ "ttl_seconds": 900 }))
-        .send()
-        .await
-        .map_err(|e| anyhow::anyhow!("contact daemon at {url}: {e}"))?;
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        anyhow::bail!("daemon returned {status}: {body}");
-    }
-    let body: serde_json::Value = resp.json().await?;
-    let code = body
-        .get("code")
-        .and_then(|s| s.as_str())
-        .ok_or_else(|| anyhow::anyhow!("daemon response missing `code`"))?;
+    let PairingCode { endpoint, code, .. } = issue().await?;
     println!("Endpoint:     {endpoint}");
     println!("Pairing code: {code}");
     println!();
     println!("Enter both in the settings of the Libre CR browser extension.");
     println!("The code works once, for the next 15 minutes, on this computer.");
     Ok(())
+}
+
+/// Get a pairing code from the running daemon.
+pub async fn issue() -> Result<PairingCode> {
+    let daemon = Daemon::find()?;
+    // Ask for the daemon's maximum (15 min): loading an extension and filling
+    // the form routinely took longer than the 5-minute default.
+    let body = serde_json::json!({ "ttl_seconds": 900 });
+    let issued: PairIssueResponse = daemon.post("/v1/pair/issue", &body).await?;
+    Ok(PairingCode {
+        endpoint: daemon.endpoint,
+        code: issued.code,
+        expires_at_epoch_ms: issued.expires_at_epoch_ms,
+    })
 }
