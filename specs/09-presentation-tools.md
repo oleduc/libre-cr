@@ -150,8 +150,8 @@ nothing points at any more.
 Every presentation call a turn made is already stored, as an ordinary tool
 trace. Restoring is therefore a **replay of what was recorded**, not a cache
 the extension keeps: `GET /v1/sessions/:id` carries each turn's successful
-presentation calls, and the panel shows a control on an expanded answer —
-"Show on diff (N)" — that applies them.
+presentation calls, and the panel shows a control under such an answer —
+"Show on diff (N)" — that applies them and offers their tour.
 
 - **One answer's effects at a time, and the panel says which.** Every path
   clears before it paints — a new question, a replay, the tour — so the page
@@ -169,7 +169,7 @@ presentation calls, and the panel shows a control on an expanded answer —
   land are skipped and the control reports what did (`3 of 5 shown`), because
   silently showing less than the answer describes is the failure this whole
   document exists to avoid.
-- The control appears only on an expanded answer that recorded at least one
+- The control appears only under an answer that recorded at least one
   call, so a conversation of plain answers gains no new furniture.
 
 Clearing on a new question is **unconditional** today: there is no "keep effects" setting, and `autoClearOnNewQuestion` is declared but never read. Notes place no DOM effects at all — the only tags are `highlight` and `annotation`, both agent-placed — so there is nothing reviewer-curated to preserve. Both the setting and note-effect carve-out are intended, not built.
@@ -308,7 +308,7 @@ being asked.
 
 ### Per-session override
 
-A toggle in the panel header: 🔇 (presentation off for this session). One click and the next question's tool set excludes presentation tools. Stays off until cleared.
+**Let answers mark the diff** in the panel's ⋮ menu. Off, the next message's tool set excludes presentation tools, for this session, until it is turned on again.
 
 ## What Presentation Tools Don't Do
 

@@ -12,7 +12,7 @@
 │  │  │ Browser extension   │  │   HTTP + WebSocket                  │
 │  │  │ • PR scrape         │  │   localhost:<port>                  │
 │  │  │ • Selection UI      │  │   bearer token                      │
-│  │  │ • Q&A panel         │──┼─────────────────────────┐           │
+│  │  │ • chat panel        │──┼─────────────────────────┐           │
 │  │  │ • Floating widgets  │  │                         │           │
 │  │  └────────────────────┘  │                         │           │
 │  └─────────────────────────┘                          ▼           │
@@ -146,7 +146,7 @@ If a tool needs a `pr_id`, it belongs in the review daemon. If a tool needs only
                 append result to messages
         • Persist new turn (message, all tool calls, answer) to SQLite
 
-3. Extension streams the answer into the Q&A panel
+3. Extension streams the answer into the panel
    (Streaming surfaces three frame kinds: text_delta, tool_call/result,
     and presentation_call/result. The extension renders presentation calls
     immediately — highlighting lines, scrolling, etc. See 09-presentation-tools.md.)
@@ -223,15 +223,15 @@ The shared crate also defines `PROTOCOL_VERSION` (currently `2`). The daemon rep
 | Investigation verb definitions | Review daemon's source code (Rust) | Phase B: hardcoded. Plugin model deferred. |
 | Repo registry (remote URL → local path) | Code daemon's SQLite DB | Populated by repo scans + manual config |
 | PR worktrees | Code daemon's managed dir: `~/.local/share/libre-cr-code/worktrees/<sanitized-repo_id>/<sanitized-ref>` — e.g. `…/github.com_owner_repo/refs_pull_123_head` | LRU eviction at configurable threshold |
-| User notes (added manually in Q&A panel) | Review daemon's SQLite DB, alongside conversation | Treated as just-another-turn for export purposes |
+| User notes (added manually in the panel) | Review daemon's SQLite DB, alongside conversation | Treated as just-another-turn for export purposes |
 | Browser extension state | `browser.storage.local` | The daemon URL and bearer token, plus local UI state: theme override, per-PR panel geometry, per-session presentation mute, last daemon error/success, protocol-mismatch notice, dismissed diff-change banners, onboarding flag. Conversation state lives server-side. See `05-browser-extension.md` |
 
 ## Failure Modes And How They Surface
 
 - **Code daemon not running.** Review daemon detects this on every tool call, restarts the child process up to N times, then surfaces the tool error to the extension, which renders it inline in the turn. (The wording is not fixed; there is no canned string for this.)
 - **Review daemon not running.** Extension cannot reach `localhost:<port>`. Shows a banner: "Review daemon not running. [Start daemon] [Configure]." The "Start daemon" button is best-effort (we cannot launch arbitrary binaries from a content script; user must run the install command or click a tray icon — see `08-distribution.md`).
-- **LLM provider rate-limited or down.** Review daemon's agent loop returns an error event to the WebSocket. Q&A panel shows the error with a retry button. Conversation state is preserved.
-- **Worktree fetch fails (network, auth).** Code daemon surfaces error to review daemon, which surfaces to extension. Q&A panel offers to retry or fall back to "read-only, current branch state" mode (uses whatever's checked out, even if not the PR ref).
+- **LLM provider rate-limited or down.** Review daemon's agent loop returns an error event to the WebSocket. The panel shows the error in the conversation. Conversation state is preserved.
+- **Worktree fetch fails (network, auth).** Code daemon surfaces error to review daemon, which surfaces to extension. The panel offers to retry or fall back to "read-only, current branch state" mode (uses whatever's checked out, even if not the PR ref).
 - **No local checkout for the PR's repo.** The review daemon derives the remote URL from the scraped slug (`https://github.com/<owner>/<repo>.git`) and, on a `discover_repo` miss, calls the code daemon's `clone_repo`, which clones into its managed cache (`<data_dir>/repos/…`, bounded by the eviction policy) before `prepare_worktree`. No consent prompt: the user opened the PR to review it. Private repos rely on the user's git credential helper. (Manual testing found the original prompt-to-clone flow was never built on the extension side.)
 
 ## Why This Shape

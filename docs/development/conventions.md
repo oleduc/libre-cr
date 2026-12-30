@@ -58,9 +58,10 @@ welcome but must be flagged.
   through `parseServerFrame` (`extension/utils/daemon/frames.ts`), which
   drops unknown/malformed frames with a warning instead of crashing the
   panel. New frame types extend `SERVER_FRAME_TYPES` and the union together.
-- **Tailwind and shadcn/ui for the panel**, inside its shadow root, so nothing
-  leaks to or from GitHub's page. `components/panel.css` holds the theme: use
-  its names (`bg-muted`, `text-destructive`), not colours. Components in
+- **Tailwind and shadcn/ui for the panel and the extension's own pages.** The
+  panel lives in a shadow root (`components/panel.css`), so nothing leaks to or
+  from GitHub's page; the settings and the popup are ordinary pages
+  (`components/pages/pages.css`). Both share `components/theme.css`: use its names (`bg-muted`, `text-destructive`), not colours. Components in
   `components/ui/` are shadcn's own; `npx shadcn add` writes them next to
   `extension/`, so move them, and give new pop-ups
   `container={usePortalContainer()}` or they open outside the shadow root,

@@ -48,7 +48,7 @@ Spec: [`specs/06-investigation-verbs.md`](../../specs/06-investigation-verbs.md)
    merging.
 2. Add it to `CATALOG`. That's the whole registration:
    `GET /v1/verbs` is built from `catalog_descriptors()`, so the extension
-   renders the new button with **zero extension changes** (it consumes the
+   lists it in the **Actions** menu with **zero extension changes** (it consumes the
    catalog dynamically — `VerbDescriptor` in
    `crates/libre-cr-common/src/http_api.rs`).
 3. The agent loop appends `verb.system_prompt` to the base prompt
@@ -129,7 +129,8 @@ their final names and schemas, returning `unsupported_language`. The seam:
    `crates/libre-cr-common/src/http_api.rs` (`Serialize + Deserialize`,
    doc-comment naming the route).
 2. Handler in `crates/libre-cr-review/src/server/routes.rs` returning
-   `Json<YourResponse>`; wire it into the router in `server/mod.rs`. Errors
+   `Json<YourResponse>`; add it to `build_router` in the same file. A route that
+   changes a conversation takes the `BusyGuard`, so it can't run under an answer. Errors
    are `crate::error::Error` — they already map to `ErrorEnvelope` +
    status codes.
 3. Mirror the type in `extension/utils/daemon/frames.ts` and consume it via

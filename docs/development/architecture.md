@@ -11,7 +11,7 @@ this page says so.
 ```
 ┌─────────────────────┐   HTTP + WebSocket          ┌─────────────────────┐
 │ Browser extension    │   127.0.0.1:<port>          │ Review daemon        │
-│ (extension/)         │   bearer token, CORS-pinned │ (libre-cr-review)    │
+│ (extension/)         │   bearer token              │ (libre-cr-review)    │
 │  • PR scrape         │◄───────────────────────────►│  • agent loop        │
 │  • selection UI      │   frames: ws_frames.rs ⇄    │  • LLM providers     │
 │  • chat panel        │           frames.ts         │  • verbs, sessions   │
@@ -32,8 +32,8 @@ this page says so.
 ```
 
 - Extension ⇄ review daemon: HTTP routes under `/v1/*`
-  (`crates/libre-cr-review/src/server/routes.rs`) + one WS endpoint per ask
-  (`server/ws.rs`). Auth: bearer token issued via pairing
+  (`crates/libre-cr-review/src/server/routes.rs`) + one WebSocket
+  per message, on `/v1/sessions/:id/chat` (`server/ws.rs`). Auth: bearer token issued via pairing
   (`server/auth.rs`, `pairing.rs`).
 - Review daemon ⇄ code daemon: MCP over stdio. Client actor:
   `crates/libre-cr-review/src/code_daemon/client.rs` (oneshot-per-call;
@@ -125,8 +125,10 @@ Failure matrix (verified by the audit and by `crates/libre-cr-e2e/tests/spawned_
 
 Single-flight per session is enforced by an RAII `BusyGuard` in
 `crates/libre-cr-review/src/server/ws.rs` (the audit's leak-on-failed-upgrade
-is fixed). It still lives in the WS transport layer — the future Phase-4 MCP
-`ask_about_pr` entry point must be routed through the same guard.
+is fixed). Clearing a conversation (`DELETE /v1/sessions/:id/messages`) takes the
+same guard, so it can't delete an answer that is being written. The guard still
+lives in the WS transport layer — the future Phase-4 MCP `ask_about_pr` entry
+point must be routed through it too.
 
 ## State ownership
 
@@ -139,14 +141,15 @@ stop.
 | Repo registry, remotes, worktrees | code daemon | `~/.local/share/libre-cr-code/state.db` (`crates/libre-cr-code/src/repo/registry.rs`: `repos`, `repo_remotes`, `worktrees`) + `repos/`, `worktrees/` dirs |
 | Token, endpoint, install key, `review.toml`, `code.toml` | review daemon writes token/endpoint/key; humans + the settings page (through `POST /v1/config`) write the tomls | `~/.config/libre-cr/` |
 | PID file, supervisor log | wrapper | `crates/libre-cr-cli/src/paths.rs` |
-| Pairing token, panel geometry, per-session UI flags | extension | `chrome.storage` keys typed in `extension/utils/daemon/storage.ts` |
+| Pairing token, theme, panel geometry and docking, per-session UI flags | extension | `chrome.storage` keys typed in `extension/utils/daemon/storage.ts` |
 
 One sanctioned cross-owner **cache**: `sessions.worktree_path` is the review
-daemon's copy of a code-daemon-owned resource. `worktree_ready` is computed
-as `worktree_path.is_some()` (`server/routes.rs`) with **no invalidation** —
-when worktree LRU eviction ships, this becomes a live bug. If you touch this
-area, re-validate via an idempotent `prepare_worktree` instead of trusting
-the stored path.
+daemon's copy of a code-daemon-owned resource. `worktree_wait`
+(`server/routes.rs`) prepares the worktree again when the PR's head moved, and
+once per daemon run for each PR. In between the stored path is trusted, so a
+worktree that the hourly LRU eviction removes during that run **is not
+noticed** until the next one. If you touch this area, re-validate via an
+idempotent `prepare_worktree` instead of trusting the stored path.
 
 ## The Phase-C LSP seam
 
@@ -197,7 +200,7 @@ Still open (tracked, intentional for now):
 - **Silent mock fallback in production `serve`** (`crates/libre-cr-review/src/cli.rs`):
   a missing code binary degrades to `MockCodeDaemonClient` with only a log
   warning. Be suspicious of "it works" when code-intel answers look canned.
-- **`sessions.worktree_path` has no invalidation** (above).
+- **`sessions.worktree_path` misses an eviction within one daemon run** (above).
 - **`libre-cr-e2e` imports review-daemon internals** (`config::ScriptedEvent`,
   `SpawnedClient`) as a lib dev-dep. **Don't** reach deeper into daemon
   internals from tests; these types should eventually move to an explicit

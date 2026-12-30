@@ -9,8 +9,8 @@ Libre CR is a code review companion that augments GitHub pull request pages with
 | Page | What's in it |
 |---|---|
 | [Installation](installation.md) | Prerequisites, building from source, loading the extension, verifying with `libre-cr doctor` |
-| [Configuration](configuration.md) | Full `review.toml` / `code.toml` reference, providers (Anthropic, OpenAI-compatible, Ollama), mock mode, file locations |
-| [Using Libre CR](using.md) | The review workflow: selections, verbs, notes, export, popup |
+| [Configuration](configuration.md) | Full `review.toml` / `code.toml` reference, providers (Anthropic, OpenAI-compatible, Ollama, ChatGPT), mock mode, file locations |
+| [Using Libre CR](using.md) | The review workflow: selections, messages, actions, the tour, notes, export, popup |
 | [Troubleshooting](troubleshooting.md) | Symptom → cause → fix tables, logs, reset and uninstall |
 | [FAQ](faq.md) | Privacy, data locations, multi-machine, MCP reuse |
 | [Manual testing](../manual-testing.md) | Verify the whole stack by hand — incl. a keyless mock-provider smoke |
@@ -18,7 +18,7 @@ Libre CR is a code review companion that augments GitHub pull request pages with
 ## Five-minute quick start
 
 ```sh
-git clone https://github.com/libre-cr/libre-cr && cd libre-cr
+git clone https://github.com/oleduc/libre-cr && cd libre-cr
 cargo build --release                       # builds libre-cr, libre-cr-review, libre-cr-code
 export PATH="$PWD/target/release:$PATH"     # or copy the three binaries somewhere on PATH
 cd extension && pnpm install && pnpm build  # builds the extension to .output/chrome-mv3/
@@ -27,7 +27,7 @@ libre-cr start                              # runs in the foreground; keep this 
 
 1. **Load the extension**: in Chrome, open `chrome://extensions`, enable *Developer mode*, click *Load unpacked*, and pick `extension/.output/chrome-mv3/`.
 2. **Pair**: in a second terminal run `libre-cr pair`, then click the toolbar icon → *Set up*, enter the endpoint and the one-time code it printed, and click *Pair*.
-3. **Configure a provider**: on the same page, under *Model*, pick a provider, enter its API key, pick a model and save. Changes apply immediately — no restart. (Or stay on the default `mock` provider for a key-less smoke test; see [Configuration](configuration.md#mock-provider-mode).)
+3. **Configure a provider**: on the same page, under *Model*, pick a provider, enter its API key (or sign in, for ChatGPT), pick a model and save. Changes apply immediately — no restart. (Or stay on the default `mock` provider for a key-less smoke test; see [Configuration](configuration.md#mock-provider-mode).)
 4. **Open a GitHub PR** and click the floating Libre CR button. The daemon prepares a worktree for the PR head in the background.
 5. **Select a line in the diff** and write a message, or pick one under *Actions* (e.g. *Explain*). The answer streams into the panel. Save conclusions as notes, then export them as a Markdown review draft.
 

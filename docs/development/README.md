@@ -9,13 +9,13 @@ pages explain how the implementation realizes it and where to make changes.
 
 | Path | What it is |
 |---|---|
-| `specs/` | Design specs (01–09) + `plan.md` (phase plan). Spec edits accompany wire-format changes. |
+| `specs/` | Design specs (01–11) + `plan.md` (phase plan). Spec edits accompany wire-format changes. |
 | `crates/libre-cr-common/` | Shared wire contracts: WS frames, HTTP response types, error vocabulary, `PROTOCOL_VERSION`. |
 | `crates/libre-cr-code/` | Code daemon: repo registry, worktrees, git/grep/fs tools, MCP server. Zero PR/LLM knowledge. |
 | `crates/libre-cr-review/` | Review daemon: agent loop, LLM providers, verbs, HTTP/WS server, SQLite session store. |
 | `crates/libre-cr-cli/` | `libre-cr` wrapper binary: supervisor, pairing, doctor, logs, update. |
 | `crates/libre-cr-e2e/` | Spawn-real-binaries E2E suites (MCP consumer, HTTP consumer, supervision smoke). |
-| `extension/` | WXT + React MV3 browser extension (TypeScript, strict). |
+| `extension/` | WXT + React MV3 browser extension (TypeScript, strict; shadcn/ui and Tailwind). Its [README](../../extension/README.md) maps the folders. |
 | `REVIEW/` | Code-review audit reports (round 1 and `round2/`); useful tribal knowledge. |
 | `.github/workflows/` | `ci.yml` (merge gate) and `release.yml` (cross-compile stub). |
 
@@ -39,7 +39,7 @@ daemon. Full detail (including the ownership invariant and failure handling):
 - [architecture.md](architecture.md) — the system as built; invariants; erosion risks
 - [conventions.md](conventions.md) — Rust/TS style, wire-change protocol, migration and test rules
 - [testing.md](testing.md) — every suite, every command, CI matrix
-- [extending.md](extending.md) — recipes: new tool, verb, presentation tool, provider, route
+- [extending.md](extending.md) — recipes: new tool, verb, presentation tool, provider, route, GitHub page layout
 - [release.md](release.md) — release pipeline state, versioning policy, compatibility
 - [../manual-testing.md](../manual-testing.md) — tiered by-hand walkthrough (automated suites → mock smoke → real run)
 

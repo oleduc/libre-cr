@@ -17,6 +17,14 @@ libre-cr logs -f   # live-tail the review daemon, code daemon, and supervisor lo
 | `status` shows "stale PID" | Daemon crashed or machine rebooted | `libre-cr start` clears the stale PID file and relaunches |
 | `start` exits with "crashed N times within 60s" | Review daemon failing at boot (bad config, port conflict) | `libre-cr logs` — look at the last lines of `libre-cr-review.log` |
 
+## Extension and daemon don't match
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| The panel or the settings say to update the daemon or the extension | They come from different versions and don't speak the same protocol | Update that one: see [Updating](installation.md#updating). Nothing was changed in your session |
+| One new feature fails (clearing a conversation says "HTTP 404"), the rest works | The extension is newer than the daemon that runs | Rebuild, then `libre-cr restart` |
+| The CR button does nothing after an update | The page still has the old extension | Refresh the page |
+
 ## Pairing fails
 
 | Symptom | Cause | Fix |
@@ -24,7 +32,7 @@ libre-cr logs -f   # live-tail the review daemon, code daemon, and supervisor lo
 | `libre-cr pair`: "no daemon endpoint … Run `libre-cr start` first" | Daemon isn't running — codes are minted by the live daemon | Start it, then pair |
 | "That code is wrong, already used or expired" | Codes last 15 minutes and work once | Run `libre-cr pair` again for a fresh code |
 | "Too many wrong codes" (HTTP 429) | Too many failed redeem attempts from your machine | Wait ~60 seconds, mint a fresh code, retry |
-| Pair succeeds but requests still fail with CORS errors | Extension was reloaded with a new extension ID (unpacked loads can change IDs) | Re-pair — pairing re-learns and persists the extension origin automatically |
+| Paired before, but the extension says it isn't | It was loaded again from another folder, so the browser gave it a new ID and empty storage | Pair again |
 
 ## Worktree pending forever
 
@@ -43,6 +51,7 @@ Errors appear in the conversation, in place of the answer. Fix the cause and sen
 
 | Error | Cause | Fix |
 |---|---|---|
+| 401 / authentication (ChatGPT) | The sign-in expired or was revoked | *Sign in again*, in the settings under *Model* |
 | 401 / authentication | Wrong or missing API key | Re-enter the key in the settings; **Check** tells whether the provider takes it. Keys are stored encrypted; you can't fix them by editing `review.toml` by hand |
 | 404 / model not found | Model name typo, or the configured `endpoint` doesn't serve that model | Check `provider.model` and `provider.endpoint` |
 | 429 / rate limited | Provider-side quota | Wait, or switch model/provider |

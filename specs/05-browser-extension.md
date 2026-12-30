@@ -21,7 +21,7 @@ These elements ported as-is or with minor edits:
 - **Facts come from the embedded payload; selectors are the fallback.** GitHub names branch refs with build-hashed CSS-module classes, and they rehashed in Nov 2026 (`PullRequestBranchName-module__branchName__SCtl2` → `branchName__a15saO prc-BranchName-BranchName-CMTaU`), nulling `base_branch`/`head_branch` and leaving `get_pr_diff` with nothing to diff. `scrape.ts` now reads title, author, both refs and the head SHA out of `script[data-target="react-app.embeddedData"]`, finding the pull-request object by shape — the only one with both `baseBranch` and `headBranch`, since the route key differs per view (`pullRequestsChangesRoute` on the diff, `pullRequestsLayoutRoute` on the conversation tab) and a sibling `stack` object carries a `baseBranch` of its own. The DOM selectors remain as a fallback, matched on the stable word (`a[class*="branchName"]`) rather than the hash. Description and `files_changed` are still DOM reads: neither is in the payload.
 - **Shadow DOM shell** (`createShadowRootUi`). Style isolation is required.
 - **Theme detection** (`src/ui/theme.ts`). GitHub dark/light + system-pref fallback.
-- **Floating widget mechanics** — drag, resize, tile, position memory. The Q&A panel is a floating widget. Tiling stays as a power-user feature; the tile grid is genuinely useful when the user wants two PRs open and pinned side-by-side.
+- **Floating widget mechanics** — drag, resize, tile, position memory. The panel is a floating widget. Tiling stays as a power-user feature; the tile grid is genuinely useful when the user wants two PRs open and pinned side-by-side.
 - **`EventBus` pattern** — content script ↔ React shell action dispatch with replay buffer.
 - **CSP-safe schema validator** — used to validate daemon responses on the extension side.
 
@@ -305,11 +305,10 @@ A chat about the PR, in a window tied to the current session:
 │ └─────────────────────────────────────────────┘  │
 ├──────────────────────────────────────────────────┤
 │ 2 highlights                        [Tour (2)] [×]│  ← only with effects
-│ (Find callers) (Show history) (Related tests) …   │
 │ ┌──────────────────────────────────────────────┐ │
 │ │ src/auth.ts:42–48 ×                          │ │
 │ │ Ask about this code…                         │ │
-│ │ [Add note]                               (↑) │ │
+│ │ [Actions] [Add note]                     (↑) │ │
 │ └──────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────┘
 ```
@@ -373,7 +372,7 @@ The diff itself isn't owned by us, but we layer a few things on top:
 > rides GitHub's own gestures (see § Selection Model). The two unbuilt
 > items stay here as intended behaviour.
 
-- **Line highlights.** An answer that marked the diff offers "On the diff (N)", which puts its marks back and starts the tour over them.
+- **Line highlights.** An answer that marked the diff offers "Show on diff (N)", which puts its marks back and offers the tour over them. It reads "On the diff (N)" while they are there.
 - **Reference popovers.** *Not built,* and blocked on `find_references`, which is a stub (`03-code-daemon.md` § Symbols).
 - **Selection gutter affordance.** *Not built.* Hovering a diff line number would reveal a small "Ask" button in the gutter.
 - **Presentation-tool effects.** During a turn, the LLM may issue `presentation_call` frames over the WS (highlight a line, annotate, scroll, open a link). The extension executes them via the same DOM injection layer. See `09-presentation-tools.md`.
@@ -395,7 +394,7 @@ A per-session menu item, **Let answers mark the diff**, suppresses presentations
 Effects are cleared on:
 - User clicks ✕ on the panel's effects bar.
 - User sends the next message and the "auto-clear" setting is on (default).
-- The user closes the panel.
+- The user closes the panel, or clears the conversation.
 - Content script invalidation / navigation away.
 
 A bar above the message box shows the count of currently-applied effects, the tour and a clear button.
@@ -412,7 +411,7 @@ Settings for presentation behavior (*not built*, see § Settings Page):
 |---|---|---|
 | `daemon.endpoint` | `http://127.0.0.1:<port>` | Resolved during pairing |
 | `daemon.token` | bearer string | **Plaintext** in `browser.storage.local`; the daemon's authoritative copy is on disk. Not obfuscated or encrypted, and not planned to be: `storage.local` is already origin-isolated to the extension, anything with code execution in that context can read the key material either way, and the token only grants access to a loopback daemon on the user's own machine |
-| `daemon.extension_origin` | `chrome-extension://<id>` | What the daemon will allow via CORS |
+| `daemon.extension_origin` | `chrome-extension://<id>` | Sent at pairing; the daemon keeps it for diagnostics |
 | `ui.theme_override` | `"system" \| "dark" \| "light"` | Optional |
 | `ui.panel_position` | `{ x, y, width, height }` per `pr_url` | Persisted floating widget geometry |
 | `ui.panel_dock` | `{ docked, width }` | Docked mode, one setting for every PR |

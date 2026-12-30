@@ -29,7 +29,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # Extension — unit + component
-cd extension && pnpm install && pnpm test
+cd extension && pnpm install && pnpm typecheck && pnpm test
 
 # Extension E2E — spawns the real daemons, drives them with the extension's
 # own client code
@@ -108,9 +108,8 @@ libre-cr pair          # prints a one-time code, issued through the running daem
 libre-cr status        # shows the endpoint URL
 ```
 
-Click the Libre CR toolbar icon → **Pair extension**, paste the endpoint and the
-code. Pairing auto-persists your extension origin, so no manual CORS edit is
-needed. (Details and the deep-link alternative: [installation §4](user-guide/installation.md).)
+Click the Libre CR toolbar icon → **Set up**, enter the endpoint and the
+code, and click **Pair**. (Details and the deep-link alternative: [installation §4](user-guide/installation.md).)
 
 ### 6. Exercise it
 
@@ -135,7 +134,7 @@ In the extension's settings (toolbar icon → the gear), under **Model**: pick a
 provider, enter its key, pick a model from the list and save. Changes
 **hot-reload — no restart needed.**
 
-Two credential paths (see [configuration.md](user-guide/configuration.md) for
+Three ways to give credentials (see [configuration.md](user-guide/configuration.md) for
 the full reference):
 
 - **API key** — enter it in the settings (it's stored encrypted; you can't
@@ -143,6 +142,7 @@ the full reference):
 - **Environment variable** — set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` before
   `libre-cr start`; the settings say when the daemon found one, and you can
   leave the key empty.
+- **ChatGPT subscription** — pick *ChatGPT* and sign in.
 
 ### Run a review
 

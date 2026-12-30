@@ -6,7 +6,7 @@ A code review companion that augments pull request pages with AI-assisted invest
 
 The system has three components:
 
-1. **Browser extension** — injects selection UI and a Q&A panel into GitHub PR pages.
+1. **Browser extension** — injects selection UI and a chat panel into GitHub PR pages.
 2. **Review daemon** (`libre-cr-review`) — runs the agent loop, manages per-PR conversation state, orchestrates code-intelligence tools, hosts the LLM provider client.
 3. **Code daemon** (`libre-cr-code`) — a standalone Rust MCP server for repo-aware code intelligence (text search, git operations, worktree management; symbol and structural queries are specified but not yet built). Usable on its own from any MCP client.
 
@@ -36,18 +36,18 @@ The product is shaped around one workflow:
 1. Reviewer opens a PR in the browser.
 2. The review daemon discovers the local checkout, silently materializes the PR ref into a managed worktree.
 3. Reviewer selects code in the diff (a line, a range, a symbol).
-4. A Q&A panel attached to the selection offers:
-   - A set of **investigation verbs** as preset actions: *find callers*, *show history*, *related tests*, *compare to base*, *explain*.
-   - A free-form question box.
+4. A chat panel, with the selection attached to the next message, offers:
+   - A message box.
+   - A set of **investigation verbs** in its Actions menu: *find callers*, *show history*, *related tests*, *compare to base*, *explain*.
 5. The review daemon runs the agent loop. The LLM uses code-daemon tools to gather context and produces an answer that streams back to the panel.
 6. Every interaction is recorded as a per-PR conversation. The reviewer can revisit it, edit it, and export it as a review draft when ready.
 
-The verbs are not magic. They are well-tuned prompts that drive the same agent loop the free-form question box does. Anything a verb can do, the reviewer can do by asking.
+The verbs are not magic. They are well-tuned prompts that drive the same agent loop a typed message does. Anything a verb can do, the reviewer can do by asking.
 
 ## What Carries Over From the POC
 
 - **GitHub DOM scraping** (`platform/github/`) — actually works against current GitHub markup; ports into the new extension as-is.
-- **Shadow DOM UI shell** — theme detection, floating widget pattern, drag/resize/tile hooks. The Q&A panel is a floating widget.
+- **Shadow DOM UI shell** — theme detection, floating widget pattern, drag/resize/tile hooks. The panel is a floating widget, or docks to the right.
 - **Messaging type discipline** — the contract pattern between extension and background carries forward as the contract between extension and review daemon.
 - **CSP-safe schema validator** — useful inside the extension for validating daemon responses.
 - **`UIController` implementations** — the highlight/annotate/scroll/navigate DOM machinery from the POC powers the new presentation-tools layer (`09-presentation-tools.md`). The tool-callable contract shape is replaced; the underlying functions carry over.

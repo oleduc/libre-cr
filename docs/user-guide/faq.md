@@ -6,7 +6,7 @@ Only the calls to your configured LLM provider. When you ask a question, the pro
 
 ### Where does my conversation data live?
 
-In a local SQLite database: `~/.local/share/libre-cr-review/state.db` (sessions, messages, notes, tool traces). Repos and worktrees live under `~/.local/share/libre-cr-code/`. See the [paths table](configuration.md#where-everything-lives). Sessions idle for 90 days are cleaned up (configurable via `limits.session_idle_evict_days`).
+In a local SQLite database: `~/.local/share/libre-cr-review/state.db` (sessions, messages, notes, tool traces). Repos and worktrees live under `~/.local/share/libre-cr-code/`. See the [paths table](configuration.md#where-everything-lives). Sessions idle for 90 days are cleaned up (configurable via `limits.session_idle_evict_days`). To delete one yourself, use **⋮ → Clear conversation…** in the panel; it keeps your notes.
 
 ### Why is there no GitHub login?
 
@@ -14,7 +14,7 @@ By design. PR content is read by scraping the page you already have open, so no 
 
 ### Can I use it without an API key?
 
-Yes — [mock provider mode](configuration.md#mock-provider-mode) (`kind = "mock"`, the default) replays scripted answers you define in `review.toml`, which is enough to verify the whole install end-to-end. For real answers you need a key for Anthropic, OpenAI, or any OpenAI-compatible endpoint — including a local Ollama, which needs no cloud key at all.
+Yes — [mock provider mode](configuration.md#mock-provider-mode) (`kind = "mock"`, the default) replays scripted answers you define in `review.toml`, which is enough to verify the whole install end-to-end. For real answers without a key, sign in with a [ChatGPT Plus or Pro subscription](configuration.md#chatgpt), or use a local Ollama. Otherwise you need a key for Anthropic, OpenAI, or any OpenAI-compatible endpoint.
 
 ### I use two machines. Does anything sync?
 
@@ -43,4 +43,4 @@ Then call `scan_for_repos` once and use any tool with the returned `repo_id`.
 
 ### Does the assistant ever act on its own?
 
-No. It answers only when you ask — verbs are user-initiated, and presentation effects (highlights, annotations, scrolls) happen only while answering your question and are one click from cleared. It also never edits code, never posts to GitHub, and never summarizes a PR unprompted.
+No. It answers only when you ask — every answer starts with a message you send or an action you pick, and presentation effects (highlights, annotations, scrolls) happen only while answering your question and are one click from cleared. It also never edits code, never posts to GitHub, and never summarizes a PR unprompted.

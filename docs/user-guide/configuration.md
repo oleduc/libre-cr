@@ -11,7 +11,8 @@ Two TOML files in `~/.config/libre-cr/` configure the system: `review.toml` (rev
 | `~/.config/libre-cr/token` | Daemon bearer token (mode 0600, generated) |
 | `~/.config/libre-cr/endpoint` | The daemon's current `http://127.0.0.1:<port>` URL |
 | `~/.config/libre-cr/install_key` | Local key used to encrypt your API key at rest |
-| `~/.local/share/libre-cr-review/state.db` | SQLite: sessions, turns, notes, tool traces |
+| `~/.config/libre-cr/chatgpt-auth.json` | Your ChatGPT sign-in, if you use one (mode 0600) |
+| `~/.local/share/libre-cr-review/state.db` | SQLite: sessions, messages, notes, tool traces |
 | `~/.local/share/libre-cr-code/state.db` | SQLite: known repos, worktrees |
 | `~/.local/share/libre-cr-code/repos/` | Auto-cloned repos |
 | `~/.local/share/libre-cr-code/worktrees/` | Per-PR worktrees (LRU-evicted) |
@@ -65,7 +66,7 @@ The page says when it found one. A **saved key always wins** over it.
 | Field | Default | Meaning |
 |---|---|---|
 | `kind` | `"mock"` | `"mock"`, `"anthropic"`, `"openai_compat"` or `"chatgpt"` |
-| `model` | `"mock-model"` | Model name sent to the provider (e.g. `claude-sonnet-4-20250514`, `gpt-4o`, `llama3.1`) |
+| `model` | `"mock-model"` | Model name sent to the provider, spelled as in its list |
 | `max_tokens` | `8192` | Per-response output token cap |
 | `temperature` | `0.2` | Sampling temperature |
 | `endpoint` | `""` | Override the provider URL (blank = provider default). Either the base URL ending in `/v1` (e.g. `https://openrouter.ai/api/v1`, `http://127.0.0.1:11434/v1`) or the full request URL (`…/v1/chat/completions`, `…/v1/messages`). Required for OpenRouter, Ollama and other non-default endpoints |
@@ -83,6 +84,10 @@ In the settings page: *Anthropic*, your `sk-ant-…` key, and a model from the l
 
 *OpenAI-compatible*, endpoint `http://127.0.0.1:11434/v1` (Ollama's OpenAI-compatible API), and a model from the list. Leave the key empty if your server doesn't want one.
 
+#### ChatGPT
+
+*ChatGPT*, then **Sign in with ChatGPT**: a tab opens at OpenAI, and the settings page notices when you are done. Then pick a model from the list. It spends your own Plus or Pro subscription instead of API credit, and is meant for personal use. There is no key, temperature or answer length to set. Port 1455 must be free while you sign in.
+
 ### `[server]`
 
 | Field | Default | Meaning |
@@ -92,11 +97,7 @@ In the settings page: *Anthropic*, your `sk-ant-…` key, and a model from the l
 | `endpoint_file` | `"~/.config/libre-cr/endpoint"` | Where the daemon writes its URL |
 | `token_file` | `"~/.config/libre-cr/token"` | Where the bearer token lives |
 | `install_key_file` | `"~/.config/libre-cr/install_key"` | Key used to encrypt `api_key_enc` |
-| `extension_origin` | `""` | Browser-extension origin allowed by CORS — see below |
-
-#### `extension_origin` and CORS
-
-The daemon only accepts cross-origin requests from one extension origin (e.g. `chrome-extension://abcdef…`). **You normally never set this by hand**: when the extension pairs, it sends its own origin and the daemon applies it to the live CORS layer *and* persists it into `review.toml` automatically, so it survives restarts. Set it manually only if you sideload a rebuilt extension whose ID changed and want to avoid re-pairing — or just re-pair.
+| `extension_origin` | `""` | The extension that paired last. Written by the daemon, for diagnostics only; access depends on the token |
 
 ### `[storage]`
 
@@ -119,7 +120,7 @@ The daemon only accepts cross-origin requests from one extension origin (e.g. `c
 
 | Field | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Expose the daemon's MCP surface |
+| `enabled` | `true` | Expose the daemon's MCP surface. *Not used yet:* that surface isn't built |
 | `stdio` | `true` | MCP over stdio |
 | `sse` | `true` | MCP over SSE |
 
@@ -144,6 +145,8 @@ Our test files end in _test.go only; ignore the legacy spec/ tree.
 | Field | Default | Meaning |
 |---|---|---|
 | `max_tool_turns` | `25` | Max tool-call rounds the agent may take per question |
+| `max_tool_result_chars` | `20000` | How much of one tool result (a file, a diff, a search) the model gets. Over it, the result is cut and the model is told to narrow its request |
+| `max_turn_tool_chars` | `120000` | The same, for all tool results of one answer together |
 | `max_history_chars` | `200000` | How much of the earlier conversation goes along with a new message. Over it, the oldest tool results are shortened first |
 | `session_idle_evict_days` | `90` | Sessions idle longer than this are cleaned up |
 
