@@ -8,6 +8,7 @@
 //!
 //! lives here. Higher-level domain types stay in their owning crate.
 
+pub mod chat;
 pub mod error;
 pub mod home;
 pub mod http_api;
@@ -16,6 +17,7 @@ pub mod version;
 // review daemon
 pub mod ws_frames;
 
+pub use chat::{ChatMessage, ChatRole, MessagePart, MessageStatus, ToolPart, ToolStatus};
 pub use error::{ErrorCategory, ErrorEnvelope};
 pub use selection::{Selection, Side, ThreadComment};
 pub use version::PROTOCOL_VERSION;

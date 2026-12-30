@@ -8,8 +8,8 @@
 // rendered tag set is exactly the sanitizer allowlist, so a small DOM→md
 // serializer (fragmentToMarkdown) round-trips it without a library.
 
-import { useMemo } from "react";
-import { marked } from "marked";
+import { memo, useMemo } from "react";
+import { type Token, marked } from "marked";
 
 const ALLOWED_TAGS = new Set([
   "P", "A", "UL", "OL", "LI", "CODE", "PRE", "STRONG", "EM", "B", "I", "DEL",
@@ -51,8 +51,13 @@ function sanitize(root: HTMLElement): void {
   }
 }
 
+const OPTIONS = { gfm: true, breaks: true } as const;
+
 export function renderMarkdown(text: string): string {
-  const html = marked.parse(text, { async: false, gfm: true, breaks: true }) as string;
+  return toSafeHtml(marked.parse(text, { ...OPTIONS, async: false }));
+}
+
+function toSafeHtml(html: string): string {
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
   const container = doc.body.firstElementChild as HTMLElement;
   sanitize(container);
@@ -167,8 +172,24 @@ export function fragmentToMarkdown(node: Node): string {
   return childrenMd(node, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/** One top-level block. While an answer is being written only the last block
+ *  changes, so the others are not rendered again. */
+const Block = memo(
+  function Block({ token }: { token: Token; defs: number }) {
+    const html = toSafeHtml(marked.parser([token], OPTIONS));
+    // eslint-disable-next-line react/no-danger -- sanitized above
+    return <div dangerouslySetInnerHTML={{ __html: html }} />;
+  },
+  // A link's definition can come after the block that uses it.
+  (a, b) => a.token.raw === b.token.raw && a.defs === b.defs,
+);
+
 export function Markdown({ text }: { text: string }) {
-  const html = useMemo(() => renderMarkdown(text), [text]);
+  const { blocks, defs } = useMemo(() => {
+    const tokens = marked.lexer(text, OPTIONS).filter((t) => t.type !== "space");
+    const blocks = tokens.filter((t) => t.type !== "def");
+    return { blocks, defs: tokens.length - blocks.length };
+  }, [text]);
   const onCopy = (e: React.ClipboardEvent<HTMLDivElement>) => {
     // The panel lives in a shadow root; Chrome exposes its selection on the
     // root, not on window.
@@ -189,6 +210,11 @@ export function Markdown({ text }: { text: string }) {
     e.clipboardData.setData("text/html", holder.innerHTML);
     e.preventDefault();
   };
-  // eslint-disable-next-line react/no-danger -- sanitized above
-  return <div className="libre-cr-md" onCopy={onCopy} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <div className="markdown" onCopy={onCopy}>
+      {blocks.map((token, i) => (
+        <Block key={i} token={token} defs={defs} />
+      ))}
+    </div>
+  );
 }

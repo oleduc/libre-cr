@@ -12,7 +12,7 @@
 │  │  │ Browser extension   │  │   HTTP + WebSocket                  │
 │  │  │ • PR scrape         │  │   localhost:<port>                  │
 │  │  │ • Selection UI      │  │   bearer token                      │
-│  │  │ • Q&A panel         │──┼─────────────────────────┐           │
+│  │  │ • chat panel        │──┼─────────────────────────┐           │
 │  │  │ • Floating widgets  │  │                         │           │
 │  │  └────────────────────┘  │                         │           │
 │  └─────────────────────────┘                          ▼           │
@@ -73,7 +73,7 @@
 
 ### Browser extension
 
-- Runs on GitHub PR pages (Manifest V3 content script + service worker).
+- Shows itself on GitHub PR pages (Manifest V3 content script + service worker).
 - Detects PR context and scrapes PR data from the DOM (carries over from POC).
 - Mounts a Shadow-DOM-isolated UI shell with floating widgets.
 - Captures user selections in the diff (lines, ranges, files).
@@ -126,8 +126,8 @@ If a tool needs a `pr_id`, it belongs in the review daemon. If a tool needs only
         • Returns session info to extension (worktree ready)
 
 2. User selects code in diff, clicks a verb or types a question
-   ─→ Extension opens WebSocket: /v1/sessions/<session-id>/ask
-   ─→ Sends: { question, selection, verb? }
+   ─→ Extension opens WebSocket: /v1/sessions/<session-id>/chat
+   ─→ Sends the message: its text, the selection it is about, the action (if a verb)
    ─→ Review daemon:
         • Loads conversation history for this session
         • Resolves verb (if any) to a prompt template
@@ -144,9 +144,9 @@ If a tool needs a `pr_id`, it belongs in the review daemon. If a tool needs only
                   ─ presentation tools→ presentation_call frame on the WS,
                                         extension executes, replies
                 append result to messages
-        • Persist new turn (question, all tool calls, final answer) to SQLite
+        • Persist new turn (message, all tool calls, answer) to SQLite
 
-3. Extension streams the answer into the Q&A panel
+3. Extension streams the answer into the panel
    (Streaming surfaces three frame kinds: text_delta, tool_call/result,
     and presentation_call/result. The extension renders presentation calls
     immediately — highlighting lines, scrolling, etc. See 09-presentation-tools.md.)
@@ -182,15 +182,15 @@ To use the code daemon directly with no review-daemon involvement:
 ### Extension ↔ review daemon: localhost HTTP + WebSocket
 
 - Daemon binds 127.0.0.1 on a port read from a config file (default ephemeral, written on startup).
-- Token authentication: daemon writes a 256-bit bearer token to `~/.config/libre-cr/token` (mode 0600). Extension reads it via the WXT options page on first use, stores it in `browser.storage.local`. Token is included as `Authorization: Bearer <token>` on every request.
+- Token authentication: daemon writes a 256-bit bearer token to `~/.config/libre-cr/token` (mode 0600). Extension gets it by pairing, in its settings page, stores it in `browser.storage.local`. Token is included as `Authorization: Bearer <token>` on every request.
 - Origin recording: the extension origin learned at pairing is persisted for diagnostics only. It is never enforced — the bearer token is the sole request boundary (see the CORS bullet below).
 - CORS: permissive (`*`). The bearer token is the boundary; content-script requests carry the page origin under MV3, so an extension-origin allowlist would block the product.
 - One-shot requests use HTTP POST (init, export, list sessions). Streaming responses (ask) use WebSocket.
 - The WebSocket carries two distinct directions of streaming during a turn:
-  - **Daemon → extension:** `text_delta`, `tool_call`, `tool_result`, `presentation_call`, `done`, `error`.
-  - **Extension → daemon:** initial `{question, selection, verb}` frame, then `presentation_result` frames in response to each `presentation_call`.
+  - **Daemon → extension:** `text_delta`, `tool_call`, `tool_result`, `presentation_call`, `error`, framed by `message_start` and `message_done`.
+  - **Extension → daemon:** the `message`, then a `presentation_result` in response to each `presentation_call`, and `stop` to end the answer early.
 - See `04-review-daemon.md` for the HTTP API surface and `09-presentation-tools.md` for the presentation frame protocol.
-- The daemon also serves a self-contained configuration web page at `GET /config-ui` (static HTML, token passed via `?token=`) and supporting JSON routes the page consumes: `POST /v1/provider/models` (fetch a candidate provider's live model list) and `GET /v1/provider/detected` (report which ambient env-var keys are available). This page is opened by the wrapper's `libre-cr config` and by the extension popup's "Configure daemon" link, not embedded in the extension. CORS is wildcard (`*`) and there is no allowlist: the bearer token is the request boundary, and the origin recorded at pairing is kept for diagnostics only (see the Security bullets above).
+- The daemon has no web page of its own. The extension's settings page edits its config through `GET`/`POST /v1/config`, helped by `POST /v1/provider/models` (a candidate provider's live model list) and `GET /v1/provider/detected` (which ambient env-var keys are available).
 
 ### Review daemon ↔ code daemon: MCP over stdio
 
@@ -202,7 +202,7 @@ To use the code daemon directly with no review-daemon involvement:
 
 The review daemon's HTTP response bodies are defined as `Serialize`/`Deserialize` structs in `libre-cr-common` (`http_api.rs`) — `HealthResponse`, `CreateSessionResponse`, `SessionSummary`, `PairIssueResponse`, `PairRedeemResponse`, `SearchResponse`, `ExportResponse`, `ModelsResponse`, `DetectedCredentials`, `VerbDescriptor`, and friends. The Rust side is the source of truth; the extension's `frames.ts` mirrors these shapes. Field renames are breaking changes. This replaces the earlier pattern of building responses from ad-hoc `json!` literals, which had let the Rust and TS shapes drift independently.
 
-The shared crate also defines `PROTOCOL_VERSION` (currently `1`). The daemon reports it in `GET /v1/health` (`protocol_version`); the extension carries a matching constant and does a soft version check on each session init (a mismatch logs a warning and is surfaced in the Options diagnostics, but never blocks).
+The shared crate also defines `PROTOCOL_VERSION` (currently `2`). The daemon reports it in `GET /v1/health` (`protocol_version`); the extension carries a matching constant and checks it before each session init: on a mismatch the panel says which side to update and goes no further.
 
 ### Review daemon ↔ external MCP client: MCP over stdio or SSE
 
@@ -217,21 +217,21 @@ The shared crate also defines `PROTOCOL_VERSION` (currently `1`). The daemon rep
 
 | State | Lives in | Notes |
 |---|---|---|
-| LLM provider config + API key | Review daemon's config file (encrypted at rest) | User edits via the daemon's config UI at `/config-ui`; extension does NOT see the key. If no key is saved, the daemon falls back to `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from its environment |
+| LLM provider config + API key | Review daemon's config file (encrypted at rest) | Edited in the extension's settings page. A key goes in and never comes back out: `GET /v1/config` only says whether there is one. If no key is saved, the daemon falls back to `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from its environment |
 | Bearer token for extension↔daemon | `~/.config/libre-cr/token` (mode 0600) | Generated on first daemon start |
 | Per-PR conversation history | Review daemon's SQLite DB | One row per turn, keyed by `turn_id`, with a `session_id` foreign key and `UNIQUE (session_id, ordinal)`; `pr_url` lives on `sessions` |
 | Investigation verb definitions | Review daemon's source code (Rust) | Phase B: hardcoded. Plugin model deferred. |
 | Repo registry (remote URL → local path) | Code daemon's SQLite DB | Populated by repo scans + manual config |
 | PR worktrees | Code daemon's managed dir: `~/.local/share/libre-cr-code/worktrees/<sanitized-repo_id>/<sanitized-ref>` — e.g. `…/github.com_owner_repo/refs_pull_123_head` | LRU eviction at configurable threshold |
-| User notes (added manually in Q&A panel) | Review daemon's SQLite DB, alongside conversation | Treated as just-another-turn for export purposes |
+| User notes (added manually in the panel) | Review daemon's SQLite DB, alongside conversation | Treated as just-another-turn for export purposes |
 | Browser extension state | `browser.storage.local` | The daemon URL and bearer token, plus local UI state: theme override, per-PR panel geometry, per-session presentation mute, last daemon error/success, protocol-mismatch notice, dismissed diff-change banners, onboarding flag. Conversation state lives server-side. See `05-browser-extension.md` |
 
 ## Failure Modes And How They Surface
 
 - **Code daemon not running.** Review daemon detects this on every tool call, restarts the child process up to N times, then surfaces the tool error to the extension, which renders it inline in the turn. (The wording is not fixed; there is no canned string for this.)
 - **Review daemon not running.** Extension cannot reach `localhost:<port>`. Shows a banner: "Review daemon not running. [Start daemon] [Configure]." The "Start daemon" button is best-effort (we cannot launch arbitrary binaries from a content script; user must run the install command or click a tray icon — see `08-distribution.md`).
-- **LLM provider rate-limited or down.** Review daemon's agent loop returns an error event to the WebSocket. Q&A panel shows the error with a retry button. Conversation state is preserved.
-- **Worktree fetch fails (network, auth).** Code daemon surfaces error to review daemon, which surfaces to extension. Q&A panel offers to retry or fall back to "read-only, current branch state" mode (uses whatever's checked out, even if not the PR ref).
+- **LLM provider rate-limited or down.** Review daemon's agent loop returns an error event to the WebSocket. The panel shows the error in the conversation. Conversation state is preserved.
+- **Worktree fetch fails (network, auth).** Code daemon surfaces error to review daemon, which surfaces to extension. The panel offers to retry or fall back to "read-only, current branch state" mode (uses whatever's checked out, even if not the PR ref).
 - **No local checkout for the PR's repo.** The review daemon derives the remote URL from the scraped slug (`https://github.com/<owner>/<repo>.git`) and, on a `discover_repo` miss, calls the code daemon's `clone_repo`, which clones into its managed cache (`<data_dir>/repos/…`, bounded by the eviction policy) before `prepare_worktree`. No consent prompt: the user opened the PR to review it. Private repos rely on the user's git credential helper. (Manual testing found the original prompt-to-clone flow was never built on the extension side.)
 
 ## Why This Shape

@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use crate::error::{Error, Result};
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const M0001: &str = r#"
 CREATE TABLE IF NOT EXISTS _schema_version (
@@ -103,6 +103,15 @@ END;
 INSERT INTO turns_fts(turns_fts) VALUES ('rebuild');
 "#;
 
+// 0006 — what it takes to replay a turn as the messages it was made of: where
+// in the answer each tool call happened, and the failure apart from the text.
+const M0006: &str = r#"
+ALTER TABLE tool_traces ADD COLUMN round INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tool_traces ADD COLUMN answer_offset INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tool_traces ADD COLUMN truncated_from INTEGER;
+ALTER TABLE turns ADD COLUMN error TEXT;
+"#;
+
 pub fn run_migrations(conn: &mut Connection) -> Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
     // Read current version (0 if none)
@@ -152,6 +161,12 @@ pub fn run_migrations(conn: &mut Connection) -> Result<()> {
         tx.execute("INSERT INTO _schema_version (version) VALUES (?1)", [5])?;
         tx.commit()?;
     }
+    if current < 6 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(M0006)?;
+        tx.execute("INSERT INTO _schema_version (version) VALUES (?1)", [6])?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -178,7 +193,11 @@ mod tests {
         // Back to version 4, holding a note edited before the triggers existed.
         c.execute_batch(
             "DROP TRIGGER turns_fts_update; DROP TRIGGER turns_fts_delete;
-             DELETE FROM _schema_version WHERE version = 5;
+             ALTER TABLE tool_traces DROP COLUMN round;
+             ALTER TABLE tool_traces DROP COLUMN answer_offset;
+             ALTER TABLE tool_traces DROP COLUMN truncated_from;
+             ALTER TABLE turns DROP COLUMN error;
+             DELETE FROM _schema_version WHERE version >= 5;
              INSERT INTO sessions (session_id, pr_url, pr_owner, pr_repo, pr_number, pr_data,
                                    created_at, last_active_at)
                VALUES ('s', 'u', 'o', 'r', 1, '{}', 0, 0);

@@ -6,7 +6,7 @@ A code review companion that augments pull request pages with AI-assisted invest
 
 The system has three components:
 
-1. **Browser extension** — injects selection UI and a Q&A panel into GitHub PR pages.
+1. **Browser extension** — injects selection UI and a chat panel into GitHub PR pages.
 2. **Review daemon** (`libre-cr-review`) — runs the agent loop, manages per-PR conversation state, orchestrates code-intelligence tools, hosts the LLM provider client.
 3. **Code daemon** (`libre-cr-code`) — a standalone Rust MCP server for repo-aware code intelligence (text search, git operations, worktree management; symbol and structural queries are specified but not yet built). Usable on its own from any MCP client.
 
@@ -24,7 +24,7 @@ This iteration replaces the LLM-orchestrated function model with a human-driven 
 - **Human drives.** The LLM is invoked when the reviewer asks. It does not autonomously decide what to highlight, annotate, or summarize.
 - **Repo-grounded.** Every answer is rooted in the user's local checkout — actual file contents, git history, cross-file structure — not just the diff hunks.
 - **Answers can demonstrate themselves.** When it helps, the LLM can highlight the line it's citing, scroll the diff to a location, or surface a link — through a bounded set of *presentation tools*. These amplify the answer; they do not replace it, and they never run without a user-initiated question. See `09-presentation-tools.md`.
-- **Local-first.** All code intelligence and conversation state stays on the user's machine. The LLM provider is the only network dependency, and the user configures it. Configuration happens in the daemon's own config UI; the API key never leaves the daemon. For users who already have an `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in their environment, the daemon can use it directly so there is no key to paste at all (see below).
+- **Local-first.** All code intelligence and conversation state stays on the user's machine. The LLM provider is the only network dependency, and the user configures it. Configuration happens in the extension's settings page; the daemon stores the API key, encrypted, and never hands it back. For users who already have an `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in their environment, the daemon can use it directly so there is no key to paste at all (see below).
 - **Composable via MCP.** The code daemon is a standalone MCP server with value beyond our review extension. Other MCP clients (Claude Code, Claude Desktop, IDE plugins, future surfaces) can use it directly.
 - **No GitHub tokens required.** PR content is read via DOM scraping in the extension, the same approach the POC validated. Posting back to GitHub is optional and deferred to a later phase.
 - **Native by default.** The daemons are single Rust binaries. No Python, Node, or other runtime required to use the product.
@@ -36,18 +36,18 @@ The product is shaped around one workflow:
 1. Reviewer opens a PR in the browser.
 2. The review daemon discovers the local checkout, silently materializes the PR ref into a managed worktree.
 3. Reviewer selects code in the diff (a line, a range, a symbol).
-4. A Q&A panel attached to the selection offers:
-   - A set of **investigation verbs** as preset actions: *find callers*, *show history*, *related tests*, *compare to base*, *explain*.
-   - A free-form question box.
+4. A chat panel, with the selection attached to the next message, offers:
+   - A message box.
+   - A set of **investigation verbs** in its Actions menu: *find callers*, *show history*, *related tests*, *compare to base*, *explain*.
 5. The review daemon runs the agent loop. The LLM uses code-daemon tools to gather context and produces an answer that streams back to the panel.
 6. Every interaction is recorded as a per-PR conversation. The reviewer can revisit it, edit it, and export it as a review draft when ready.
 
-The verbs are not magic. They are well-tuned prompts that drive the same agent loop the free-form question box does. Anything a verb can do, the reviewer can do by asking.
+The verbs are not magic. They are well-tuned prompts that drive the same agent loop a typed message does. Anything a verb can do, the reviewer can do by asking.
 
 ## What Carries Over From the POC
 
 - **GitHub DOM scraping** (`platform/github/`) — actually works against current GitHub markup; ports into the new extension as-is.
-- **Shadow DOM UI shell** — theme detection, floating widget pattern, drag/resize/tile hooks. The Q&A panel is a floating widget.
+- **Shadow DOM UI shell** — theme detection, floating widget pattern, drag/resize/tile hooks. The panel is a floating widget, or docks to the right.
 - **Messaging type discipline** — the contract pattern between extension and background carries forward as the contract between extension and review daemon.
 - **CSP-safe schema validator** — useful inside the extension for validating daemon responses.
 - **`UIController` implementations** — the highlight/annotate/scroll/navigate DOM machinery from the POC powers the new presentation-tools layer (`09-presentation-tools.md`). The tool-callable contract shape is replaced; the underlying functions carry over.
@@ -73,14 +73,14 @@ The verbs are not magic. They are well-tuned prompts that drive the same agent l
 
 ### LLM provider and credentials
 
-The user picks a provider in the daemon's config UI (`/config-ui`). Four provider kinds:
+The user picks a provider in the extension's settings page, which edits the daemon's config. Four provider kinds:
 
 - **`mock`** — no network; canned responses for local development and tests.
 - **`anthropic`** — official Messages API.
 - **`openai_compat`** — OpenAI-compatible chat completions (api.openai.com, OpenRouter, Ollama, any compatible endpoint).
 - **`chatgpt`** — a ChatGPT Plus/Pro subscription, signed in through OpenAI's published Codex OAuth flow. Spends the subscription instead of API credit. Personal use only; see `04-review-daemon.md` § ChatGPT subscription provider.
 
-Credential resolution for `anthropic` / `openai_compat`: a key saved through the config UI (stored encrypted) always wins; if none is saved, the daemon falls back to the standard ambient environment variable (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`). The config UI reports which ambient credentials it detected so the user can leave the key field blank. For `anthropic`, the config UI can also fetch the live model list from the provider so the user picks a model instead of typing an id.
+Credential resolution for `anthropic` / `openai_compat`: a key saved in the settings (stored encrypted by the daemon) always wins; if none is saved, the daemon falls back to the standard ambient environment variable (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`). The settings page reports which ambient credentials the daemon detected so the user can leave the key field blank, and lists the provider's models so the user picks one instead of typing an id.
 
 ## Phased Plan At A Glance
 

@@ -194,7 +194,7 @@ The verb-specific prompt is appended after this base, before the user message.
 
 ## Selection Requirement Enforcement
 
-Each verb declares what selection it needs. The extension disables verbs whose requirement isn't met by the current selection (button is grayed out with a tooltip explaining what to select).
+Each verb declares what selection it needs. The extension disables verbs whose requirement isn't met by the current selection (its entry in the Actions menu is off and says what to select).
 
 ```rust
 enum SelectionRequirement {
@@ -227,7 +227,7 @@ New verbs in phase B are a code change in the review daemon:
 
 1. Add a `Verb` struct entry in `verbs/mod.rs`.
 2. Write the system prompt addendum. Tune against a real PR before merging.
-3. Add to the catalog list returned by `GET /v1/verbs` (so the extension renders the button).
+3. Add to the catalog list returned by `GET /v1/verbs` (so the extension lists it under Actions).
 4. Add tests: at minimum, a snapshot test of the assembled system prompt + sample interaction (against a recorded LLM response or a deterministic mock).
 
 The review daemon serves the verb catalog dynamically:
@@ -241,7 +241,7 @@ GET /v1/verbs
   ]
 ```
 
-So an extension shipped before a new verb still gets the button.
+So an extension shipped before a new verb still lists it.
 
 ## Output Quality Patterns
 

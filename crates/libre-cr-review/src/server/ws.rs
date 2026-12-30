@@ -1,4 +1,4 @@
-//! `WS /v1/sessions/:id/ask` handler.
+//! `WS /v1/sessions/:id/chat` handler.
 
 use std::sync::Arc;
 
@@ -10,11 +10,15 @@ use axum::{
     },
     response::Response,
 };
-use futures::{stream::SplitSink, SinkExt, StreamExt};
-use libre_cr_common::ws_frames::{AskInit, ClientFrame, ServerFrame};
-use tokio::sync::Mutex;
+use futures::{
+    stream::{SplitSink, SplitStream},
+    SinkExt, StreamExt,
+};
+use libre_cr_common::chat::MessagePart;
+use libre_cr_common::ws_frames::{ClientFrame, ServerFrame};
+use tokio::sync::{oneshot, Mutex};
 
-use crate::agent::{persist_cancelled, run_turn, FrameSink, TurnContext, TurnInput};
+use crate::agent::{run_turn, FrameSink, TurnContext, TurnInput};
 use crate::error::{Error, Result};
 use crate::tools::code_daemon::CodeDaemonClient;
 use crate::tools::internal::InternalContext;
@@ -25,7 +29,7 @@ use crate::tools::ToolRouter;
 
 use super::state::{AppState, BusySessions};
 
-/// RAII claim on a session's single-flight ask slot (N4). The claim is a
+/// RAII claim on a session's single-flight answer slot (N4). The claim is a
 /// single check-and-insert under one lock acquisition (no TOCTOU), and the
 /// release runs in `Drop`, so failed upgrades, early handler errors, and
 /// panics all free the slot instead of 409-ing the session forever.
@@ -35,8 +39,8 @@ pub(crate) struct BusyGuard {
 }
 
 impl BusyGuard {
-    /// Atomically claim `session_id`. `None` when an ask is already in
-    /// flight for it.
+    /// Atomically claim `session_id`. `None` when an answer is already
+    /// being written for it.
     pub(crate) fn try_claim(set: &BusySessions, session_id: &str) -> Option<Self> {
         let mut g = set.lock().expect("busy_sessions lock poisoned");
         if !g.insert(session_id.to_string()) {
@@ -57,52 +61,45 @@ impl Drop for BusyGuard {
     }
 }
 
-pub async fn ws_ask_handler(
+pub async fn ws_chat_handler(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
     ws: WebSocketUpgrade,
 ) -> std::result::Result<Response, Error> {
     let Some(guard) = BusyGuard::try_claim(&state.busy_sessions, &session_id) else {
         return Err(Error::Conflict(
-            "session already has an in-flight ask".into(),
+            "this conversation is already being answered".into(),
         ));
     };
     // The guard moves into the upgrade future: if the upgrade never
     // completes, axum drops the future (and the guard) instead of running
     // it — the slot is still released.
-    Ok(ws.on_upgrade(move |socket| async move {
-        let _guard = guard;
-        let _ = handle_ws(state, session_id, socket).await;
-    }))
+    Ok(ws.on_upgrade(move |socket| handle_ws(state, session_id, socket, guard)))
 }
 
+type WsReader = SplitStream<WebSocket>;
 type WsSink = Arc<Mutex<SplitSink<WebSocket, WsMessage>>>;
-
-/// Server-side accumulator for the assistant's text deltas during a turn.
-/// Used by the disconnect handler so a cancelled turn can be persisted with
-/// the partial answer the user already saw.
-type PartialAnswer = Arc<Mutex<String>>;
 
 struct WebSocketFrameSink {
     sink: WsSink,
-    /// Mirrors every `TextDelta` we emit to the client. The WS handler
-    /// reads this on cancellation to persist the partial answer.
-    partial: PartialAnswer,
+    /// The session's slot, given up just before the client hears the answer
+    /// is over: its next message may arrive before this connection is gone.
+    slot: std::sync::Mutex<Option<BusyGuard>>,
 }
 
 #[async_trait]
 impl FrameSink for WebSocketFrameSink {
+    /// Never fails: a client that went away is noticed by the reader, which
+    /// stops the turn. Failing here too would race it and record a stopped
+    /// answer as a broken one.
     async fn send(&self, frame: ServerFrame) -> Result<()> {
-        if let ServerFrame::TextDelta { text } = &frame {
-            self.partial.lock().await.push_str(text);
+        if matches!(frame, ServerFrame::MessageDone { .. }) {
+            self.slot.lock().expect("slot lock poisoned").take();
         }
         let s = serde_json::to_string(&frame)?;
-        self.sink
-            .lock()
-            .await
-            .send(WsMessage::Text(s.into()))
-            .await
-            .map_err(|e| Error::Internal(format!("ws send: {e}")))?;
+        if let Err(e) = self.sink.lock().await.send(WsMessage::Text(s.into())).await {
+            tracing::debug!(error = %e, "client is gone");
+        }
         Ok(())
     }
 }
@@ -130,33 +127,91 @@ impl FrameOut for WsPresentationOut {
     }
 }
 
-async fn handle_ws(state: AppState, session_id: String, ws: WebSocket) -> Result<()> {
-    let (writer, mut reader) = ws.split();
+async fn handle_ws(state: AppState, session_id: String, ws: WebSocket, guard: BusyGuard) {
+    let (writer, reader) = ws.split();
     let writer: WsSink = Arc::new(Mutex::new(writer));
-    let partial: PartialAnswer = Arc::new(Mutex::new(String::new()));
-    let sink = Arc::new(WebSocketFrameSink {
+    let sink = WebSocketFrameSink {
         sink: writer.clone(),
-        partial: partial.clone(),
-    });
-
-    // Read first frame
-    let first = match reader.next().await {
-        Some(Ok(WsMessage::Text(s))) => s.to_string(),
-        Some(Ok(WsMessage::Binary(b))) => String::from_utf8_lossy(&b).to_string(),
-        _ => return Err(Error::Validation("ws closed before init".into())),
+        slot: std::sync::Mutex::new(Some(guard)),
     };
-    let init: AskInit = serde_json::from_str(&first).map_err(Error::from)?;
+    if let Err(e) = answer(state, session_id, reader, writer.clone(), &sink).await {
+        tracing::warn!(error = %e, "no answer");
+        let _ = sink.error(&e.to_string(), false).await;
+    }
+    let _ = writer.lock().await.send(WsMessage::Close(None)).await;
+}
 
-    // Selection enforcement for verbs (defensive — extension grays out invalid
-    // combos but the daemon refuses them anyway). Send the message as an
-    // `error` frame and close — by then we're past HTTP upgrade.
-    if let Some(verb_id) = &init.verb {
-        if let Err(e) = crate::verbs::validate_selection(verb_id, init.selection.as_ref()) {
-            let _ = sink.error(&e.to_string(), false).await;
-            let _ = writer.lock().await.send(WsMessage::Close(None)).await;
-            return Err(e);
+/// The next frame as text. `None` once the client is gone.
+async fn next_text(reader: &mut WsReader) -> Option<String> {
+    loop {
+        match reader.next().await? {
+            Ok(WsMessage::Text(s)) => return Some(s.to_string()),
+            Ok(WsMessage::Binary(b)) => return Some(String::from_utf8_lossy(&b).to_string()),
+            Ok(WsMessage::Close(_)) | Err(_) => return None,
+            Ok(_) => {}
         }
     }
+}
+
+/// The turn a `message` frame asks for.
+fn turn_input(parts: Vec<MessagePart>, action: Option<String>) -> Result<TurnInput> {
+    let mut texts = Vec::new();
+    let mut selections = Vec::new();
+    for part in parts {
+        match part {
+            MessagePart::Text { text } => texts.push(text),
+            MessagePart::Context { selection } => selections.push(selection),
+            MessagePart::Tool(_) => {
+                return Err(Error::Validation(
+                    "a message cannot carry tool calls".into(),
+                ))
+            }
+        }
+    }
+    let text = texts.join("\n\n");
+    if text.trim().is_empty() {
+        return Err(Error::Validation("the message is empty".into()));
+    }
+    if selections.len() > 1 {
+        return Err(Error::Validation(
+            "a message can carry one selection at most".into(),
+        ));
+    }
+    let selection = selections.pop();
+    // Defensive: the extension grays out actions its selection does not fit.
+    if let Some(action) = &action {
+        crate::verbs::validate_selection(action, selection.as_ref())?;
+    }
+    Ok(TurnInput {
+        text,
+        selection,
+        action,
+    })
+}
+
+/// Read the message and answer it. `Err` when there is no answer to show for
+/// it; a failed answer is still an answer.
+async fn answer(
+    state: AppState,
+    session_id: String,
+    mut reader: WsReader,
+    writer: WsSink,
+    sink: &WebSocketFrameSink,
+) -> Result<()> {
+    let first = next_text(&mut reader)
+        .await
+        .ok_or_else(|| Error::Validation("closed before a message was sent".into()))?;
+    let ClientFrame::Message {
+        parts,
+        action,
+        mute_presentations,
+    } = serde_json::from_str(&first)?
+    else {
+        return Err(Error::Validation(
+            "the first frame must be a message".into(),
+        ));
+    };
+    let input = turn_input(parts, action)?;
 
     let sess = state
         .store
@@ -177,7 +232,7 @@ async fn handle_ws(state: AppState, session_id: String, ws: WebSocket) -> Result
     let internal = InternalContext {
         session_id: session_id.clone(),
         pr_data: sess.pr_data.clone(),
-        selection: init.selection.clone(),
+        selection: input.selection.clone(),
         store: state.store.clone(),
     };
     let mut router: ToolRouter = ToolRouter::new(
@@ -190,13 +245,13 @@ async fn handle_ws(state: AppState, session_id: String, ws: WebSocket) -> Result
     // E1: a muted turn never registers the presentation tools, so the model
     // cannot emit presentation_call frames at all (same mechanism as the
     // config-level disable: no dispatcher attached → tools not offered).
-    if !init.mute_presentations {
+    if !mute_presentations {
         router = router.with_presentation(presentation.clone());
     }
 
     let cfg = state.config.snapshot().await;
     let ctx = TurnContext {
-        session_id: session_id.clone(),
+        session_id,
         // RC1: pick up the provider as of this turn, not the startup one.
         provider: state.provider.get().await,
         router,
@@ -205,92 +260,50 @@ async fn handle_ws(state: AppState, session_id: String, ws: WebSocket) -> Result
         global_instructions: cfg.global_instructions.text.clone(),
     };
 
-    // Spawn a reader task that forwards presentation_result frames into the
-    // pending map, and watches for client disconnect.
-    let pending_for_reader = pending.clone();
-    let mut reader_task = tokio::spawn(async move {
-        while let Some(msg) = reader.next().await {
-            let Ok(msg) = msg else {
-                break;
-            };
-            let s = match msg {
-                WsMessage::Text(s) => s.to_string(),
-                WsMessage::Binary(b) => String::from_utf8_lossy(&b).to_string(),
-                WsMessage::Close(_) => break,
-                _ => continue,
-            };
-            if let Ok(ClientFrame::PresentationResult {
-                call_id,
-                ok,
-                result,
-                error,
-                message,
-            }) = serde_json::from_str::<ClientFrame>(&s)
-            {
-                let value = if ok {
-                    result.unwrap_or(serde_json::json!({}))
-                } else {
-                    serde_json::json!({
-                        "error": error.unwrap_or_default(),
-                        "message": message.unwrap_or_default(),
-                    })
-                };
-                pending_for_reader
-                    .deliver(&call_id, PresentationOutcome { ok, value })
-                    .await;
+    // Everything else the client sends. `stop_rx` resolves on a `stop` frame,
+    // and also when the task ends because the client went away. The task reads
+    // on after a stop, so that late frames cannot upset the closing handshake.
+    let (stop_tx, stop_rx) = oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let mut stop_tx = Some(stop_tx);
+        while let Some(text) = next_text(&mut reader).await {
+            match serde_json::from_str::<ClientFrame>(&text) {
+                Ok(ClientFrame::Stop) => {
+                    stop_tx.take();
+                }
+                Ok(ClientFrame::PresentationResult {
+                    call_id,
+                    ok,
+                    result,
+                    error,
+                    message,
+                }) => {
+                    let value = if ok {
+                        result.unwrap_or(serde_json::json!({}))
+                    } else {
+                        serde_json::json!({
+                            "error": error.unwrap_or_default(),
+                            "message": message.unwrap_or_default(),
+                        })
+                    };
+                    pending
+                        .deliver(&call_id, PresentationOutcome { ok, value })
+                        .await;
+                }
+                Ok(ClientFrame::Message { .. }) => {
+                    tracing::warn!("ignored a second message on one connection");
+                }
+                Err(e) => tracing::warn!(error = %e, "ignored an unreadable frame"),
             }
         }
-        pending_for_reader.cancel_all().await;
+        drop(stop_tx);
+        pending.cancel_all().await;
     });
 
-    let input = TurnInput {
-        question: init.question.clone(),
-        selection: init.selection.clone(),
-        verb: init.verb.clone(),
-        context_turn_ids: init.context_turn_ids.clone(),
-    };
-    // Clone the bits we'll need on the cancellation arm before run_turn
-    // borrows them.
-    let cancel_input = TurnInput {
-        question: init.question,
-        selection: init.selection,
-        verb: init.verb,
-        context_turn_ids: init.context_turn_ids,
-    };
-
-    let agent_fut = run_turn(&ctx, input, sink.as_ref());
-
-    // tokio::select! consumes the futures by value; pin agent_fut, and
-    // borrow the reader_task JoinHandle so we don't double-spawn it.
-    tokio::pin!(agent_fut);
-    let outcome = tokio::select! {
-        r = &mut agent_fut => {
-            if let Err(e) = &r {
-                // A failed turn used to vanish: nothing logged and no row, so
-                // the only evidence was the error frame in the browser. The
-                // row itself is written by `run_turn`, which is the only place
-                // that still holds the turn's traces and token usage.
-                tracing::error!(error = %e, session_id = %session_id, "turn failed");
-            }
-            r
-        }
-        _ = &mut reader_task => {
-            // Client dropped the connection mid-turn. Persist whatever
-            // partial answer we've already streamed so the session history
-            // doesn't lose the turn. See REVIEW/00-certification.md I3.
-            let partial_text = partial.lock().await.clone();
-            if let Err(e) = persist_cancelled(&ctx, &cancel_input, partial_text).await {
-                tracing::warn!(error = %e, "persist cancelled turn");
-            }
-            Err(Error::Internal("client disconnected".into()))
-        }
-    };
-    if let Err(e) = outcome {
-        // Best-effort: the client may already be gone (notably on the
-        // cancellation arm, where the WS is already closed).
-        let _ = sink.error(&e.to_string(), false).await;
-    }
-    let _ = writer.lock().await.send(WsMessage::Close(None)).await;
+    run_turn(&ctx, input, sink, async {
+        let _ = stop_rx.await;
+    })
+    .await?;
     Ok(())
 }
 
@@ -298,6 +311,25 @@ async fn handle_ws(state: AppState, session_id: String, ws: WebSocket) -> Result
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn a_message_needs_words_and_carries_one_selection_at_most() {
+        let text = |t: &str| MessagePart::Text { text: t.into() };
+        let line = |n| MessagePart::Context {
+            selection: libre_cr_common::Selection::Line {
+                file: "a.rs".into(),
+                line: n,
+                text: None,
+            },
+        };
+        let ok = turn_input(vec![line(3), text("why?")], None).unwrap();
+        assert_eq!(ok.text, "why?");
+        assert!(ok.selection.is_some());
+        assert!(turn_input(vec![line(3), text("  ")], None).is_err());
+        assert!(turn_input(vec![line(3), line(4), text("why?")], None).is_err());
+        // `find_callers` needs a symbol.
+        assert!(turn_input(vec![text("who?")], Some("find_callers".into())).is_err());
+    }
 
     fn set() -> BusySessions {
         Arc::new(std::sync::Mutex::new(HashSet::new()))

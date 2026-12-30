@@ -144,7 +144,7 @@ The user-facing surface. Carry forward the GitHub adapter + shell from the POC; 
 1. New WXT extension under `extension/`. Manifest V3. Content script + background + options + popup.
 2. Port from POC: `platform/github/` adapter and selectors, `ui/theme.ts`, Shadow DOM shell, `EventBus`, floating widget mechanics (drag/resize/tile/gridMath/etc.), CSP-safe validator.
 3. Daemon client TS module: `fetch` + `WebSocket` against `127.0.0.1:<port>`, token auth, typed request/response. Designed to be hostable in either content script or background context.
-4. Pairing flow (options page): code submission, deep-link handler. Persist endpoint + token in `browser.storage.local`.
+4. Pairing flow (settings page): code submission, deep-link handler. Persist endpoint + token in `browser.storage.local`.
 5. Selection capture: line, range, symbol pickers attached to diff tables. Symbol picker uses a minimal tree-sitter-lite or a regex fallback for identifier extraction.
 6. Q&A panel as a floating widget: conversation list (Q&A + notes), verb buttons, question input. Streams from WS, renders text deltas + tool call/result frames.
 7. Diff-side overlays: "show on diff" for line references in answers. "Ask" affordance in the gutter on hover.
@@ -295,7 +295,7 @@ Phases 1 and 2 are the parallelizable trunk. Phases 3–7 are mostly sequential.
 | Export format | Markdown clipboard + structured-for-future-OAuth |
 | API key location | Review daemon config (extension never sees it); falls back to `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` env vars when unset |
 | Provider kinds | `mock`, `anthropic`, `openai_compat` |
-| Config UI | Daemon-served static page at `/config-ui` (token via `?token=`); supports live model listing and ambient-credential detection |
+| Settings | One page in the extension, which edits the daemon's config through `/v1/config`; live model listing and ambient-credential detection |
 | External MCP surface from review daemon | `ask_about_pr`, `list_sessions`, `get_session_history`, `export_session` |
 | Presentation tools | Five tools available to the LLM during browser-extension turns; routed back through the WS to the extension. Not exposed via the external MCP surface. |
 | IDE integration | Deferred; external MCP clients (Claude Desktop / Code) fill the gap |

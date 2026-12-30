@@ -107,7 +107,7 @@ pub trait Provider: Send + Sync {
     async fn validate(&self) -> Result<()>;
 
     /// List the models this provider offers. Providers opt in; the default is
-    /// a validation error so the config UI can show "not supported" without
+    /// a validation error so the settings page can show "not supported" without
     /// every provider having to implement it.
     async fn list_models(&self) -> Result<Vec<ModelInfo>> {
         Err(Error::Validation("model listing not supported".into()))
@@ -120,7 +120,7 @@ pub trait Provider: Send + Sync {
     }
 }
 
-/// Capabilities per provider kind, for the config UI — which needs them for
+/// Capabilities per provider kind, for the settings page — which needs them for
 /// the kind the user is *considering*, before any provider is built from it.
 /// The match mirrors `build_provider`: one registry of kinds, not two.
 pub fn capabilities_for_kind(kind: &str) -> Option<ProviderCapabilities> {
@@ -133,7 +133,7 @@ pub fn capabilities_for_kind(kind: &str) -> Option<ProviderCapabilities> {
     }
 }
 
-/// Every kind the config UI can offer, in the order it offers them.
+/// Every kind the settings page can offer, in the order it offers them.
 pub const PROVIDER_KINDS: &[&str] = &["mock", "anthropic", "openai_compat", "chatgpt"];
 
 /// Accept either a provider *base* URL (`https://host/v1`, what every
@@ -169,7 +169,7 @@ fn stored_or_env_key(cfg: &Config, install_key: &InstallKey, env_var: &str) -> R
     } else {
         decrypt_value(install_key, &cfg.provider.api_key_enc).map_err(|e| {
             Error::Validation(format!(
-                "stored API key could not be decrypted ({e}); re-enter it in the config UI"
+                "stored API key could not be decrypted ({e}); re-enter it in the settings page"
             ))
         })?
     };

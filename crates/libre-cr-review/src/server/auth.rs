@@ -12,11 +12,7 @@ use crate::error::Error;
 
 use super::state::AppState;
 
-// `/config-ui` is a static HTML page with no secrets in markup; the form it
-// submits to (`POST /v1/config`) remains token-authenticated. The page reads
-// the token from `?token=...` (same trick as the WS upgrade) and stuffs it
-// into a `Bearer` header on submit.
-const SKIP_AUTH_PATHS: &[&str] = &["/v1/health", "/v1/pair", "/config-ui"];
+const SKIP_AUTH_PATHS: &[&str] = &["/v1/health", "/v1/pair"];
 
 pub async fn auth_middleware(
     State(state): State<AppState>,

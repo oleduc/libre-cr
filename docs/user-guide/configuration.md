@@ -11,7 +11,8 @@ Two TOML files in `~/.config/libre-cr/` configure the system: `review.toml` (rev
 | `~/.config/libre-cr/token` | Daemon bearer token (mode 0600, generated) |
 | `~/.config/libre-cr/endpoint` | The daemon's current `http://127.0.0.1:<port>` URL |
 | `~/.config/libre-cr/install_key` | Local key used to encrypt your API key at rest |
-| `~/.local/share/libre-cr-review/state.db` | SQLite: sessions, turns, notes, tool traces |
+| `~/.config/libre-cr/chatgpt-auth.json` | Your ChatGPT sign-in, if you use one (mode 0600) |
+| `~/.local/share/libre-cr-review/state.db` | SQLite: sessions, messages, notes, tool traces |
 | `~/.local/share/libre-cr-code/state.db` | SQLite: known repos, worktrees |
 | `~/.local/share/libre-cr-code/repos/` | Auto-cloned repos |
 | `~/.local/share/libre-cr-code/worktrees/` | Per-PR worktrees (LRU-evicted) |
@@ -20,28 +21,31 @@ Two TOML files in `~/.config/libre-cr/` configure the system: `review.toml` (rev
 
 XDG overrides (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`) are honored; Windows uses the platform equivalents.
 
-## The config UI
+## The settings page
 
-```sh
-libre-cr config
-```
+Everything you normally change is on one page of the extension: click the toolbar icon → the gear, or **⋮ → Settings** in the panel.
 
-opens `<endpoint>/config-ui?token=…` in your browser — a small form for the provider settings (kind, model, max tokens, temperature, endpoint, API key). Saving writes `review.toml` immediately and the running daemon **hot-swaps the provider without a restart**. An invalid provider kind is rejected with an error before anything is written.
+| Section | What it sets | Kept by |
+|---|---|---|
+| Connection | Which daemon this browser is paired with | The browser |
+| Model | Provider, API key, endpoint, model, longest answer, temperature | The daemon |
+| Instructions | What to tell the assistant with every question | The daemon |
+| Context limits | How much code and conversation the model gets at once | The daemon |
+| Appearance | The panel's theme | The browser |
 
-The extension popup's *Configure daemon* link opens the same page.
+What the daemon keeps is saved together, with **Save**. It goes to `review.toml` and applies to the next message, **without a restart**. It is the same in every browser you pair.
 
-### Fetch models
+### Picking a model
 
-Next to the **Model** field is a **Fetch models** button. Click it to ask the live provider API for the models available to your account and fill the dropdown — no more guessing or copy-pasting model ids. It uses the form's current `kind`, `endpoint`, and (if you typed one) `api_key`, so you can list models for a candidate provider *before* saving. Fetching never persists anything.
+Once there is a key, the page asks the provider for its models. That is also the check that the key and the endpoint work; **Check** does it again. Nothing is saved by it. Type in the field to search the list, or enter a name that isn't on it.
 
-- **Anthropic** → `GET /v1/models` (returns model ids and human display names).
-- **OpenAI-compatible** (including OpenAI, OpenRouter, Ollama) → `GET /v1/models` derived from your endpoint (ids only).
+If the provider says how much a model can take in (OpenRouter and ChatGPT do), picking it also sets the answer length and the context limits to suit. You can still change them before saving.
 
-If the fetch fails (bad key, offline, a provider that doesn't expose `/models`), the page shows the error and you can still type the model id by hand — pick **Other / type manually** in the dropdown and use the text field. The free-text field is always the source of truth, so a model that isn't in the list still works.
+### Your API key
 
-### Detected credentials and the env-var fallback
+The daemon stores it encrypted and never shows it again; the page only says that there is one. It belongs to the provider and the endpoint you saved it for: change either, and saving removes the key unless you enter another.
 
-You don't have to paste an API key at all if the daemon already has one in its environment. Before starting the daemon, export the standard variable for your provider:
+You don't have to enter a key if the daemon has one in its environment. Before starting the daemon, export the standard variable for your provider:
 
 - `anthropic` → `ANTHROPIC_API_KEY`
 - `openai_compat` → `OPENAI_API_KEY`
@@ -51,9 +55,7 @@ export ANTHROPIC_API_KEY=sk-ant-…
 libre-cr start
 ```
 
-When you build a provider whose stored key is blank, the daemon falls back to this environment variable automatically. A **stored key always wins** — clearing the env-var fallback is as simple as saving a key through the config UI.
-
-The config UI detects these variables: if the selected provider has one set in the daemon's environment, an inline hint appears next to the API-key field — *"✓ ANTHROPIC_API_KEY detected in the daemon's environment — leave the key blank to use it."* Leave the field blank to use the ambient key.
+The page says when it found one. A **saved key always wins** over it.
 
 > Only these two environment variables are inspected. The daemon intentionally does **not** read Claude Code / Claude CLI OAuth credentials, system keychains, or anything under `~/.claude/`.
 
@@ -63,24 +65,28 @@ The config UI detects these variables: if the selected provider has one set in t
 
 | Field | Default | Meaning |
 |---|---|---|
-| `kind` | `"mock"` | `"mock"`, `"anthropic"`, or `"openai_compat"` |
-| `model` | `"mock-model"` | Model name sent to the provider (e.g. `claude-sonnet-4-20250514`, `gpt-4o`, `llama3.1`) |
+| `kind` | `"mock"` | `"mock"`, `"anthropic"`, `"openai_compat"` or `"chatgpt"` |
+| `model` | `"mock-model"` | Model name sent to the provider, spelled as in its list |
 | `max_tokens` | `8192` | Per-response output token cap |
 | `temperature` | `0.2` | Sampling temperature |
 | `endpoint` | `""` | Override the provider URL (blank = provider default). Either the base URL ending in `/v1` (e.g. `https://openrouter.ai/api/v1`, `http://127.0.0.1:11434/v1`) or the full request URL (`…/v1/chat/completions`, `…/v1/messages`). Required for OpenRouter, Ollama and other non-default endpoints |
-| `api_key_enc` | `""` | Your API key, **encrypted at rest** with the install key. Do not hand-edit — set the key through the config UI (or `POST /v1/config` with a plaintext `provider.api_key`, which the daemon encrypts before writing). When left blank, the daemon falls back to the `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` environment variable for the provider kind (see [Detected credentials](#detected-credentials-and-the-env-var-fallback)) |
+| `api_key_enc` | `""` | Your API key, **encrypted at rest** with the install key. Do not hand-edit — set the key in the settings page (or `POST /v1/config` with a plaintext `provider.api_key`, which the daemon encrypts before writing). When left blank, the daemon falls back to the `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` environment variable for the provider kind (see [Your API key](#your-api-key)) |
 
 #### Anthropic
 
-In the config UI: kind `anthropic`, model e.g. `claude-sonnet-4-20250514`, paste your `sk-ant-…` key, leave endpoint blank.
+In the settings page: *Anthropic*, your `sk-ant-…` key, and a model from the list. Leave the endpoint empty.
 
 #### OpenAI
 
-Use kind `openai_compat` with endpoint blank-or-`https://api.openai.com/v1`, model e.g. `gpt-4o`, and your OpenAI key. (There is no separate `"openai"` kind — OpenAI is served by the compatible client.)
+*OpenAI-compatible*, your OpenAI key, and a model from the list. Leave the endpoint empty. (There is no separate `"openai"` kind — OpenAI is served by the compatible client.)
 
 #### Ollama / other OpenAI-compatible servers
 
-Kind `openai_compat`, endpoint `http://127.0.0.1:11434/v1` (Ollama's OpenAI-compatible API), model e.g. `llama3.1`, any non-empty string as the key if your server ignores auth.
+*OpenAI-compatible*, endpoint `http://127.0.0.1:11434/v1` (Ollama's OpenAI-compatible API), and a model from the list. Leave the key empty if your server doesn't want one.
+
+#### ChatGPT
+
+*ChatGPT*, then **Sign in with ChatGPT**: a tab opens at OpenAI, and the settings page notices when you are done. Then pick a model from the list. It spends your own Plus or Pro subscription instead of API credit, and is meant for personal use. There is no key, temperature or answer length to set. Port 1455 must be free while you sign in.
 
 ### `[server]`
 
@@ -91,11 +97,7 @@ Kind `openai_compat`, endpoint `http://127.0.0.1:11434/v1` (Ollama's OpenAI-comp
 | `endpoint_file` | `"~/.config/libre-cr/endpoint"` | Where the daemon writes its URL |
 | `token_file` | `"~/.config/libre-cr/token"` | Where the bearer token lives |
 | `install_key_file` | `"~/.config/libre-cr/install_key"` | Key used to encrypt `api_key_enc` |
-| `extension_origin` | `""` | Browser-extension origin allowed by CORS — see below |
-
-#### `extension_origin` and CORS
-
-The daemon only accepts cross-origin requests from one extension origin (e.g. `chrome-extension://abcdef…`). **You normally never set this by hand**: when the extension pairs, it sends its own origin and the daemon applies it to the live CORS layer *and* persists it into `review.toml` automatically, so it survives restarts. Set it manually only if you sideload a rebuilt extension whose ID changed and want to avoid re-pairing — or just re-pair.
+| `extension_origin` | `""` | The extension that paired last. Written by the daemon, for diagnostics only; access depends on the token |
 
 ### `[storage]`
 
@@ -118,7 +120,7 @@ The daemon only accepts cross-origin requests from one extension origin (e.g. `c
 
 | Field | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Expose the daemon's MCP surface |
+| `enabled` | `true` | Expose the daemon's MCP surface. *Not used yet:* that surface isn't built |
 | `stdio` | `true` | MCP over stdio |
 | `sse` | `true` | MCP over SSE |
 
@@ -126,7 +128,7 @@ The daemon only accepts cross-origin requests from one extension origin (e.g. `c
 
 | Field | Default | Meaning |
 |---|---|---|
-| `text` | `""` | Free text appended to the assistant's system prompt for **every** question — team conventions, style rules, "we use tabs", etc. |
+| `text` | `""` | *Instructions* in the settings page: free text appended to the assistant's system prompt for **every** question — team conventions, style rules, "we use tabs", etc. |
 
 Example:
 
@@ -143,7 +145,9 @@ Our test files end in _test.go only; ignore the legacy spec/ tree.
 | Field | Default | Meaning |
 |---|---|---|
 | `max_tool_turns` | `25` | Max tool-call rounds the agent may take per question |
-| `max_history_messages` | `30` | Conversation messages replayed as context per question |
+| `max_tool_result_chars` | `20000` | How much of one tool result (a file, a diff, a search) the model gets. Over it, the result is cut and the model is told to narrow its request |
+| `max_turn_tool_chars` | `120000` | The same, for all tool results of one answer together |
+| `max_history_chars` | `200000` | How much of the earlier conversation goes along with a new message. Over it, the oldest tool results are shortened first |
 | `session_idle_evict_days` | `90` | Sessions idle longer than this are cleaned up |
 
 ## Mock provider mode
@@ -209,5 +213,5 @@ Event types: `text_delta { text }`, `tool_use { id, name, input }`, `done`, `err
 
 ## Applying changes
 
-- **Provider settings** saved through the config UI (or `POST /v1/config`): applied live, no restart.
-- **Everything else** (`server`, `limits`, `code.toml`, …) edited by hand: run `libre-cr restart`.
+- **Saved in the settings page** (or with `POST /v1/config`): applied live, no restart.
+- **Edited by hand** in `review.toml` or `code.toml`: run `libre-cr restart`.

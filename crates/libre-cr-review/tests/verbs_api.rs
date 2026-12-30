@@ -58,7 +58,7 @@ async fn find_callers_without_symbol_yields_error_frame() {
     let body: serde_json::Value = resp.json().await.unwrap();
     let sid = body["session_id"].as_str().unwrap().to_string();
 
-    let url = format!("ws://{}/v1/sessions/{}/ask", h.addr, sid);
+    let url = format!("ws://{}/v1/sessions/{}/chat", h.addr, sid);
     let mut req = url.into_client_request().unwrap();
     req.headers_mut().insert(
         "authorization",
@@ -68,7 +68,7 @@ async fn find_callers_without_symbol_yields_error_frame() {
     let (mut ws, _resp) = tokio_tungstenite::connect_async(req).await.unwrap();
     // No selection: find_callers requires Symbol — daemon should reject.
     ws.send(Message::text(
-        json!({"question":"who calls?","verb":"find_callers"}).to_string(),
+        json!({"type":"message","parts":[{"type":"text","text":"who calls?"}],"action":"find_callers"}).to_string(),
     ))
     .await
     .unwrap();
@@ -107,7 +107,7 @@ async fn find_callers_with_symbol_proceeds() {
     let body: serde_json::Value = resp.json().await.unwrap();
     let sid = body["session_id"].as_str().unwrap().to_string();
 
-    let url = format!("ws://{}/v1/sessions/{}/ask", h.addr, sid);
+    let url = format!("ws://{}/v1/sessions/{}/chat", h.addr, sid);
     let mut req = url.into_client_request().unwrap();
     req.headers_mut().insert(
         "authorization",
@@ -116,9 +116,12 @@ async fn find_callers_with_symbol_proceeds() {
     let (mut ws, _resp) = tokio_tungstenite::connect_async(req).await.unwrap();
     ws.send(Message::text(
         json!({
-            "question":"who calls?",
-            "verb":"find_callers",
-            "selection":{"kind":"symbol","file":"src/auth.ts","line":42,"column":8,"identifier":"bcryptHash"}
+            "type":"message",
+            "action":"find_callers",
+            "parts":[
+                {"type":"context","selection":{"kind":"symbol","file":"src/auth.ts","line":42,"column":8,"identifier":"bcryptHash"}},
+                {"type":"text","text":"who calls?"},
+            ],
         })
         .to_string(),
     ))
@@ -133,7 +136,7 @@ async fn find_callers_with_symbol_proceeds() {
             Message::Close(_) => break,
             _ => continue,
         };
-        if let Ok(ServerFrame::Done { .. }) = serde_json::from_str::<ServerFrame>(&s) {
+        if let Ok(ServerFrame::MessageDone { .. }) = serde_json::from_str::<ServerFrame>(&s) {
             got_done = true;
             break;
         }

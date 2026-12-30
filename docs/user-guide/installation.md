@@ -10,14 +10,14 @@ Libre CR has two halves you install: the **binaries** (a wrapper CLI plus two da
 | Rust toolchain (1.95+) | Build the binaries from source | `cargo --version` |
 | Node 22 or 24 + pnpm | Build the browser extension | `pnpm --version` |
 | Chrome ≥ 120 **or** Firefox ≥ 121 | Manifest V3 extension | — |
-| An LLM API key (Anthropic, OpenAI, or any OpenAI-compatible endpoint incl. Ollama) | The review daemon makes the LLM calls | — |
+| An LLM: an API key (Anthropic, OpenAI, or any OpenAI-compatible endpoint), a ChatGPT Plus or Pro subscription, or a local Ollama | The review daemon makes the LLM calls | — |
 
-No API key yet? You can still install and smoke-test everything with the built-in [mock provider](configuration.md#mock-provider-mode) — it's the default out of the box.
+None of these yet? You can still install and smoke-test everything with the built-in [mock provider](configuration.md#mock-provider-mode) — it's the default out of the box.
 
 ## 1. Build the binaries
 
 ```sh
-git clone https://github.com/libre-cr/libre-cr
+git clone https://github.com/oleduc/libre-cr
 cd libre-cr
 cargo build --release
 ```
@@ -86,21 +86,22 @@ With the daemon running:
 libre-cr pair
 ```
 
-This asks the **running** daemon to mint a one-time pairing code and prints it:
+This asks the **running** daemon to mint a one-time pairing code, and prints it with the daemon's address:
 
 ```
+Endpoint:     http://127.0.0.1:54321
 Pairing code: 483-291
 ```
 
 Then, in the browser:
 
-1. Open the extension's options page (toolbar icon → *Pair extension*, or right-click the icon → Options).
-2. Enter the **endpoint** printed by `libre-cr start` (also stored in `~/.config/libre-cr/endpoint`) — the pre-filled `http://127.0.0.1:8765` is only a placeholder; your actual port differs.
-3. Paste the pairing code and click *Pair*.
+1. Open the extension's settings: toolbar icon → *Set up*.
+2. Enter the **endpoint** and the **pairing code**. The pre-filled `http://127.0.0.1:8765` is only a placeholder; your actual port differs.
+3. Click *Pair*. The rest of the settings shows up, starting with the [model](configuration.md#picking-a-model). A PR page that was already open carries on by itself.
 
-The code is single-use, expires after ~5 minutes, and is only valid while the daemon is running. On success the daemon hands the extension its bearer token and permanently allowlists the extension's origin for CORS (persisted into `review.toml` automatically — see [Configuration](configuration.md#extension_origin-and-cors)).
+The code is single-use, expires after 15 minutes, and is only valid while the daemon is running. On success the daemon hands the extension its bearer token, which every later request carries.
 
-The options page also understands a pairing deep-link (`options.html#pair?endpoint=…&code=…&auto=1`) that pre-fills or auto-completes the form; manual paste always works.
+The settings page also understands a pairing deep-link (`options.html#pair?endpoint=…&code=…&auto=1`) that pre-fills or auto-completes the form; manual paste always works.
 
 ## 5. Verify
 
@@ -120,11 +121,11 @@ A healthy install looks like:
   · disk space (worktrees) not measured in this build
 ```
 
-`libre-cr status` additionally pings the daemon's `/v1/health`. Then open any GitHub PR — the floating Libre CR button should appear and show as connected.
+`libre-cr status` additionally pings the daemon's `/v1/health`. Then open any GitHub PR — the floating **CR** button should appear, and the panel behind it should reach the message box.
 
 ## Updating
 
-`libre-cr update` is **not implemented yet** (it prints a notice). To update: `git pull`, rebuild (`cargo build --release`, `pnpm build`), `libre-cr restart`, and reload the unpacked extension from `chrome://extensions`.
+`libre-cr update` is **not implemented yet** (it prints a notice). To update: `git pull`, rebuild (`cargo build --release`, `pnpm build`), `libre-cr restart`, reload the unpacked extension from `chrome://extensions`, and refresh the GitHub pages you have open. Update both together: a new extension with an old daemon, or the other way round, may stop and tell you which one to update.
 
 ## Next steps
 

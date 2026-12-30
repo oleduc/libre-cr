@@ -1,9 +1,16 @@
-// Diff utilities — enumerate visible diff lines and hit-test clicks.
-//
-// Two GitHub DOMs are supported (see `selectors.ts`): classic pages expose
-// `td.blob-num[data-line-number]` under a `[data-tagsearch-path]` container;
-// the React "changes" UI exposes `td[data-line-number][data-diff-side]` under
-// `table[aria-label="Diff for: <path>"]`.
+// Diff utilities — enumerate visible diff lines and hit-test clicks, in
+// whichever layout GitHub drew them (see `ui/`).
+
+import {
+  CODE_CELL_SEL,
+  DIFFS,
+  FILE_CONTAINER_SEL,
+  NUM_CELL_SEL,
+  OLD_SIDE_SEL,
+  diffMarkupOf,
+} from "./ui";
+
+export { CODE_CELL_SEL, FILE_CONTAINER_SEL, NUM_CELL_SEL };
 
 export interface DiffLineRef {
   file: string;
@@ -16,36 +23,21 @@ export interface ResolvedLine extends DiffLineRef {
   row: HTMLTableRowElement;
 }
 
-/** Per-file diff container, either DOM. */
-export const FILE_CONTAINER_SEL = '[data-tagsearch-path], table[aria-label^="Diff for: "]';
-/** Line-number cells, either DOM. */
-export const NUM_CELL_SEL = "td.blob-num, td[data-line-number]";
-/** Code cells, either DOM. GitHub hashes the React UI's class names now
- *  (`diffTextCell__iDACzF`), so match its attribute; `diff-text-cell` is what
- *  it was before. `:is()` keeps this one selector, so callers can append to it. */
-export const CODE_CELL_SEL = ':is(td.blob-code, td.diff-text-cell, td[data-diff-cell="text"])';
-const DIFF_FOR = "Diff for: ";
-
-/** The part of a code cell that holds the line itself. The React UI also puts
- *  review threads in the cell, and a comment must never be quoted as code. */
+/** The part of a code cell that holds the line itself. The rest can be a
+ *  review thread, and a comment must never be quoted as code. */
 export function codeOf(cell: Element): HTMLElement {
-  return cell.querySelector<HTMLElement>(":scope > code, :scope > .blob-code-inner") ?? (cell as HTMLElement);
+  const markup = DIFFS.find((d) => cell.matches(d.codeCell));
+  const code = markup && cell.querySelector<HTMLElement>(`:scope > ${markup.code}`);
+  return code ?? (cell as HTMLElement);
 }
 
-/** File path of a diff container matched by `FILE_CONTAINER_SEL`, either DOM. */
+/** File path of a diff container matched by `FILE_CONTAINER_SEL`. */
 export function filePathOf(el: Element): string | null {
-  const classic = el.getAttribute("data-tagsearch-path");
-  if (classic) return classic;
-  const label = el.getAttribute("aria-label") ?? "";
-  return label.startsWith(DIFF_FOR) ? label.slice(DIFF_FOR.length) : null;
+  return diffMarkupOf(el)?.pathOf(el) ?? null;
 }
-
-/** Old-side cells: the React page says so; the classic page has a class for a
- *  deleted line, and ids like `diff-<hash>L33` for an unchanged one. */
-const OLD_SIDE = '[data-diff-side="left"], .blob-num-deletion, [id^="diff-"][id*="L"]';
 
 function sideOf(cell: Element): "L" | "R" {
-  return cell.matches(OLD_SIDE) ? "L" : "R";
+  return cell.matches(OLD_SIDE_SEL) ? "L" : "R";
 }
 
 function ancestorMatching<T extends Element>(node: Node | null, selector: string): T | null {
@@ -100,10 +92,10 @@ export function hitTestLine(node: Node | null): DiffLineRef | null {
   const fileEl = ancestorMatching<HTMLElement>(row, FILE_CONTAINER_SEL);
   const file = fileEl ? filePathOf(fileEl) : null;
   if (!file) return null;
-  // React UI: the clicked cell itself carries the line number and side (code
-  // cells included), so honour the side the user actually clicked. Classic
-  // DOM code cells don't, so fall back to the row's last numbered cell: an
-  // unchanged line has an old and a new number, and the new one is the PR's.
+  // Where the clicked cell itself carries the line number (code cells do on
+  // the React page), honour the side the user actually clicked. Otherwise
+  // fall back to the row's last numbered cell: an unchanged line has an old
+  // and a new number, and the new one is the PR's.
   const own = ancestorMatching<HTMLTableCellElement>(node, "td[data-line-number]");
   const cells = own && own.closest("tr") === row ? [own] : [];
   cells.push(...Array.from(row.querySelectorAll<HTMLTableCellElement>(NUM_CELL_SEL)).reverse());
@@ -126,44 +118,36 @@ export function fileContainer(file: string, root: ParentNode = globalThis.docume
   );
 }
 
-const BIDI_MARKS = /[\u200e\u200f]/g;
-
 /**
- * Make GitHub render `file`'s diff. The React "changes" UI virtualizes: files
- * away from the viewport are placeholder regions (`[id^="diff-"][role="region"]`
- * whose heading is the path) with no rows, so effects targeting them fail with
- * `file_not_in_view`. Scrolling the placeholder (or clicking the file-tree
- * link) into view makes GitHub mount the table; we then wait for it.
- * Resolves `true` when rows exist. Classic DOM: always already rendered.
+ * Make GitHub draw `file`'s diff. A layout may leave files away from the
+ * viewport undrawn, so effects targeting them fail with `file_not_in_view`.
+ * Asks each layout to reveal the file, then waits for its rows. Resolves
+ * `true` when they exist.
  */
 export async function ensureFileRendered(
   file: string,
   root: Document = globalThis.document,
 ): Promise<boolean> {
   if (fileContainer(file, root)) return true;
-  const textOf = (el: Element | null) => el?.textContent?.replace(BIDI_MARKS, "").trim() ?? "";
-  const region = Array.from(
-    root.querySelectorAll<HTMLElement>('[id^="diff-"][role="region"]'),
-  ).find((r) => {
-    const heading = r.getAttribute("aria-labelledby");
-    return !!heading && textOf(root.getElementById(heading)) === file;
-  });
-  const treeLink = region
-    ? null
-    : Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href^="#diff-"]')).find(
-        (a) => textOf(a) === file,
-      );
-  if (!region && !treeLink) return false;
   // ponytail: this moves the reviewer's viewport to the file; acceptable for a
   // companion that is about to point at it anyway.
-  if (region) region.scrollIntoView({ block: "start" });
-  else treeLink!.click();
+  if (!DIFFS.some((d) => d.reveal?.(file, root))) return false;
   const deadline = Date.now() + 4000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 120));
     if (fileContainer(file, root)) return true;
   }
   return false;
+}
+
+/** The row's code cell on `side`, in a layout that tells them apart. */
+function codeCellOn(row: Element, side: "left" | "right"): HTMLElement | null {
+  for (const d of DIFFS) {
+    if (!d.codeCellOn) continue;
+    const cell = row.querySelector<HTMLElement>(`:is(${d.codeCell})${d.codeCellOn(side)}`);
+    if (cell) return cell;
+  }
+  return null;
 }
 
 /** The code text of `file`'s lines `start..=end` as rendered in the diff,
@@ -181,13 +165,8 @@ export function textOfLines(
     // The side matters for the row too: a deleted and an added line can carry
     // the same number, in different rows.
     const row = findRow(file, l, root, side && (side === "left" ? "L" : "R"));
-    // A React replacement row carries a left (deleted) and a right (added)
-    // code cell; without a side preference the first match wins and a
-    // right-side selection would quote deleted text.
-    const cell =
-      (side
-        ? row?.querySelector<HTMLElement>(`${CODE_CELL_SEL}[data-diff-side="${side}"]`)
-        : null) ?? row?.querySelector<HTMLElement>(CODE_CELL_SEL);
+    // And one row can hold both, where the first match would be the deleted.
+    const cell = (side && row && codeCellOn(row, side)) || row?.querySelector<HTMLElement>(CODE_CELL_SEL);
     if (!cell) continue;
     const clone = codeOf(cell).cloneNode(true) as HTMLElement;
     clone.querySelectorAll(".libre-cr-label").forEach((c) => c.remove());

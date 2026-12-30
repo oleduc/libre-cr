@@ -45,8 +45,6 @@ pub enum Command {
     },
     /// Generate a one-time pairing code.
     Pair,
-    /// Open the review daemon's config UI in your browser.
-    Config,
     /// Diagnose: ports, file perms, code-daemon health.
     Doctor,
     /// Check for updates; apply if user confirms.
@@ -77,7 +75,6 @@ pub async fn dispatch(cmd: Command) -> anyhow::Result<()> {
         Command::Status => commands::status::run().await,
         Command::Logs { follow, lines } => commands::logs::run(follow, lines).await,
         Command::Pair => commands::pair::run().await,
-        Command::Config => commands::config::run().await,
         Command::Doctor => commands::doctor::run().await,
         Command::Update => commands::update::run().await,
         Command::Uninstall { force } => commands::uninstall::run(force).await,

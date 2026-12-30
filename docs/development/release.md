@@ -51,15 +51,15 @@ Per spec 08 § Build And Release Pipeline, in rough dependency order:
 Two version numbers with different jobs:
 
 - **Package version** — single workspace version in the root `Cargo.toml`
-  (`[workspace.package] version`, currently `0.1.0`); all crates inherit it,
+  (`[workspace.package] version`, currently `0.2.0`); all crates inherit it,
   and the daemons report it (`env!("CARGO_PKG_VERSION")` → `GET /v1/health`
   `version`, `libre-cr-* version` subcommands). The extension has its own
-  `extension/package.json` version (also `0.1.0`); keep them moving together
+  `extension/package.json` version (also `0.2.0`); keep them moving together
   at release time. Release tags are `v<version>`.
 - **`PROTOCOL_VERSION`** — the wire-protocol version
-  (`crates/libre-cr-common/src/version.rs`, currently `1`), mirrored as a
+  (`crates/libre-cr-common/src/version.rs`, currently `2`), mirrored as a
   constant in `extension/utils/daemon/frames.ts`. The daemon reports it in
-  `GET /v1/health`; the extension soft-warns on mismatch
+  `GET /v1/health`; the panel refuses to start on a mismatch
   (`extension/utils/daemon/protocol.ts`).
 
 **Bump rules for `PROTOCOL_VERSION`** (see also
@@ -83,15 +83,13 @@ extension↔daemon pairing between minor versions.
 | Extension | Daemon | Behavior |
 |---|---|---|
 | Same | Same | Normal. |
-| Newer | Older | Extension feature-detects via `GET /v1/health` (`version`, `protocol_version`); degrades or prompts to update the daemon. |
-| Older | Newer | Daemon keeps old routes working (minor versions back-compatible); normal. |
-| Major / protocol mismatch | — | Extension refuses to pair and shows an update prompt. Today's implementation is softer than the spec: a console warning + `ui.protocol_mismatch` diagnostics key, never a hard refusal. |
+| Newer | Older | Extension feature-detects via `GET /v1/health` (`version`, `protocol_version`); on a different `protocol_version` the panel says to update the daemon. |
+| Older | Newer | Normal while the protocol is the same; otherwise the panel says to update the extension. |
+| Major / protocol mismatch | — | Pairing still works, but the panel stops before creating a session and says which side to update. Also recorded in the `ui.protocol_mismatch` diagnostics key. |
 
-> **Spec vs implementation:** the spec's "extension refuses to pair on major
-> mismatch" is not implemented — `recordProtocolCheck`
-> (`extension/utils/daemon/protocol.ts`) deliberately treats every mismatch
-> as a soft warning while the protocol is at v1 and there is nothing to
-> refuse. When v2 ever exists, the hard-refusal path needs to be written.
+> **Protocol 1 extensions** (0.2.0 and before) only warn on a mismatch, so an
+> old extension with a new daemon fails when it opens the conversation instead
+> of saying why. Update both together.
 
 ## Cutting a release (current manual procedure)
 

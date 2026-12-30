@@ -7,7 +7,7 @@ use axum::{
     http::{header, HeaderValue, Method, StatusCode},
     middleware,
     response::{IntoResponse, Response},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
     Json, Router,
 };
 use libre_cr_common::http_api::{
@@ -22,6 +22,7 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use tower_http::cors::{Any, CorsLayer};
 
+use crate::chat;
 use crate::error::{Error, Result};
 use crate::storage::Severity;
 use crate::verbs::catalog_descriptors;
@@ -46,9 +47,10 @@ fn sanitize_fts_query(raw: &str) -> String {
 }
 
 use super::auth::auth_middleware;
+
 use super::export::{build_export, ExportRequest};
 use super::state::AppState;
-use super::ws::ws_ask_handler;
+use super::ws::{ws_chat_handler, BusyGuard};
 
 pub struct ListenInfo {
     pub addr: SocketAddr,
@@ -69,7 +71,8 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/v1/sessions", post(create_session).get(list_sessions))
         .route("/v1/sessions/{id}", get(get_session).delete(delete_session))
-        .route("/v1/sessions/{id}/ask", get(ws_ask_handler))
+        .route("/v1/sessions/{id}/chat", get(ws_chat_handler))
+        .route("/v1/sessions/{id}/messages", delete(clear_conversation))
         .route("/v1/sessions/{id}/notes", post(create_note))
         .route(
             "/v1/sessions/{id}/notes/{note_id}",
@@ -89,7 +92,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/health/code-daemon", get(health_code_daemon))
         .route("/v1/pair", post(pair))
         .route("/v1/pair/issue", post(pair_issue))
-        .route("/config-ui", get(config_ui))
         .route("/v1/verbs", get(verbs))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -123,15 +125,16 @@ struct CreateSessionBody {
     pr_data: serde_json::Value,
 }
 
-/// Is the session's checkout usable, and if not, is that because it has fallen
-/// behind rather than never existed?
+/// What the session's checkout waits for: `None` when it is usable, otherwise
+/// the `pending_action` that tells the reviewer which wait it is, because
+/// "cloning a repo" and "catching up to new commits" set different
+/// expectations.
 ///
 /// A worktree that exists but sits on an older commit is **not** ready: the
 /// point of the checkout is that `get_pr_diff`, `read_file` and `grep` read the
 /// code the page is showing. Answering from a tree known to have moved is the
 /// failure the grounding rules exist to prevent, so the session waits for the
-/// fetch — and says which wait it is, because "cloning a repo" and "catching up
-/// to new commits" set different expectations.
+/// fetch.
 ///
 /// The comparison is `worktree_sha` (what the checkout is on) against the
 /// scraped SHA — **not** the scraped SHA against the last one stored. An
@@ -144,18 +147,27 @@ struct CreateSessionBody {
 /// A checkout whose SHA is unknown (prepared before this was recorded, or a
 /// prepare that could not report one) counts as stale: one refresh settles it,
 /// and assuming it is current is how this failed in the first place.
-fn worktree_freshness(
+///
+/// The commit says nothing about the base branch the PR is diffed against, so
+/// a checkout this daemon run has not prepared yet goes through one prepare
+/// even when its commit is right. Found in the field: a base left four months
+/// behind turned a 20-file PR into 1,959 files.
+fn worktree_wait(
     has_worktree: bool,
+    prepared_this_run: bool,
     worktree_sha: Option<&str>,
     page_sha: Option<&str>,
-) -> (bool, bool) {
-    let Some(page_sha) = page_sha else {
-        // Nothing scraped to compare against: leave the checkout alone rather
-        // than re-fetching on every open for a page that states no SHA.
-        return (has_worktree, false);
-    };
-    let stale = has_worktree && worktree_sha != Some(page_sha);
-    (has_worktree && !stale, stale)
+) -> Option<&'static str> {
+    if !has_worktree {
+        Some("worktree_pending")
+    } else if page_sha.is_some() && worktree_sha != page_sha {
+        Some("worktree_updating")
+    } else if !prepared_this_run {
+        Some("worktree_checking")
+    } else {
+        // A page that states no SHA leaves nothing to compare.
+        None
+    }
 }
 
 async fn create_session(
@@ -188,21 +200,26 @@ async fn create_session(
         }
     }
     let cfg = state.config.snapshot().await;
-    let (mut worktree_ready, stale_worktree) = worktree_freshness(
+    let prepared_this_run = state
+        .session_status
+        .get(&sess.session_id)
+        .await
+        .is_some_and(|s| s.state == crate::worktree::WorktreeState::Ready);
+    let mut pending_action = worktree_wait(
         sess.worktree_path.is_some(),
+        prepared_this_run,
         sess.worktree_sha.as_deref(),
         incoming_head_sha.as_deref(),
     );
     let mut repo_local_path = sess.worktree_path.clone();
-    let mut pending_action: Option<&'static str> = None;
-    if !worktree_ready && cfg.mock.code_intel {
+    if pending_action.is_some() && cfg.mock.code_intel {
         // Fake out a worktree so the WS flow can be exercised in Phase 2.
         let fake = format!("/tmp/libre-cr-mock/{}", sess.session_id);
         state
             .store
             .set_worktree(&sess.session_id, Some("mock"), Some(&fake))
             .await?;
-        worktree_ready = true;
+        pending_action = None;
         repo_local_path = Some(fake);
         state
             .session_status
@@ -214,9 +231,9 @@ async fn create_session(
                 ),
             )
             .await;
-    } else if !worktree_ready {
+    } else if pending_action.is_some() {
         // Kick off the real worktree orchestration in the background. Also the
-        // path for a checkout that has fallen behind: `prepare_worktree` is
+        // path for a checkout or a base branch that may have fallen behind: `prepare_worktree` is
         // idempotent, re-fetches, and resets a diverged worktree, so one call
         // both builds and refreshes one.
         let (remote_url, pr_ref) = pr_inputs_from_pr_data(&sess.pr_data, sess.pr_number);
@@ -235,15 +252,10 @@ async fn create_session(
                 expected_sha: incoming_head_sha.clone(),
             },
         );
-        pending_action = Some(if stale_worktree {
-            "worktree_updating"
-        } else {
-            "worktree_pending"
-        });
     }
     Ok(Json(CreateSessionResponse {
         session_id: sess.session_id,
-        worktree_ready,
+        worktree_ready: pending_action.is_none(),
         repo_local_path,
         pending_action: pending_action.map(|s| s.to_string()),
         pr_diff_changed,
@@ -256,7 +268,6 @@ async fn get_session(
     Path(id): Path<String>,
 ) -> Result<Json<SessionDetailResponse>> {
     let sess = state.store.get_session(&id).await?.ok_or(Error::NotFound)?;
-    let turns = state.store.list_turns(&id).await?;
     let status = state.session_status.get(&id).await;
     let worktree_ready = sess.worktree_path.is_some()
         && status
@@ -265,37 +276,19 @@ async fn get_session(
             .unwrap_or(true);
     let head_sha = sess.head_sha.clone();
     let last_seen_at = sess.last_active_at;
-    // Each turn carries the presentation calls it made, so the panel can put
-    // an answer's highlights back on the diff after the page (or the panel)
-    // was closed. The calls are already stored as tool traces; this is a
-    // projection of them, not a second copy.
-    let mut steps = state
-        .store
-        .presentation_steps_by_turn(&id, crate::tools::presentation::PRESENTATION_TOOL_NAMES)
-        .await?;
-    let turns = turns
-        .into_iter()
-        .map(|t| {
-            let turn_id = t.turn_id.clone();
-            let mut value = serde_json::to_value(t).map_err(Error::from)?;
-            if let Some(calls) = steps.remove(&turn_id) {
-                value["presentation"] = serde_json::Value::Array(
-                    calls
-                        .into_iter()
-                        .map(|(tool, input)| serde_json::json!({ "tool": tool, "input": input }))
-                        .collect(),
-                );
-            }
-            Ok(value)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let turns = state.store.list_turns(&id).await?;
+    let traces = state.store.traces_by_turn(&id).await?;
+    let messages = turns
+        .iter()
+        .flat_map(|t| chat::messages(t, traces.get(&t.turn_id).map_or(&[], Vec::as_slice)))
+        .collect();
     let status = match status {
         Some(s) => Some(serde_json::to_value(s)?),
         None => None,
     };
     Ok(Json(SessionDetailResponse {
         session: SessionSummary::from(sess),
-        turns,
+        messages,
         worktree_ready,
         status,
         head_sha,
@@ -334,6 +327,25 @@ async fn delete_session(
     })
 }
 
+/// Delete the messages and keep the notes. Not while an answer is being
+/// written: it would be stored into the conversation that was just cleared.
+async fn clear_conversation(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    let Some(_guard) = BusyGuard::try_claim(&state.busy_sessions, &id) else {
+        return Err(Error::Conflict(
+            "An answer is still being written. Stop it first.".into(),
+        ));
+    };
+    let ok = state.store.clear_conversation(&id).await?;
+    Ok(if ok {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    })
+}
+
 #[derive(Deserialize)]
 struct CreateNoteBody {
     content: String,
@@ -342,7 +354,7 @@ struct CreateNoteBody {
     #[serde(default)]
     severity: Option<String>,
     #[serde(default)]
-    source_turn_id: Option<String>,
+    source_message_id: Option<String>,
 }
 
 async fn create_note(
@@ -362,7 +374,7 @@ async fn create_note(
             &body.content,
             sev,
             body.anchor,
-            body.source_turn_id.as_deref(),
+            body.source_message_id.as_deref(),
         )
         .await?;
     Ok(Json(json!({ "note_id": note_id })))
@@ -392,7 +404,7 @@ async fn search_global(
         .map(|(session_id, pr_url, turn_id, snippet, score)| SearchHit {
             session_id,
             pr_url,
-            turn_id,
+            message_id: turn_id,
             snippet,
             score,
         })
@@ -455,6 +467,8 @@ async fn get_config(State(state): State<AppState>) -> Result<Json<serde_json::Va
         "max_tokens": cfg.provider.max_tokens,
         "temperature": cfg.provider.temperature,
         "endpoint": cfg.provider.endpoint,
+        // Whether there is one, never the key itself.
+        "has_api_key": !cfg.provider.api_key_enc.is_empty(),
     });
     Ok(Json(json!({
         "provider": provider,
@@ -506,7 +520,7 @@ fn apply_provider_patch(
 /// Range-checked rather than taken on faith: a zero char cap would hand the
 /// model empty tool results, and zero tool turns would answer every question
 /// without reading anything. Absent and null fields are left alone, so the
-/// options page can send only what the user edited.
+/// settings page can send only what the user edited.
 fn apply_limits_patch(cfg: &mut crate::config::Config, body: &serde_json::Value) -> Result<()> {
     let Some(patch) = body.get("limits") else {
         return Ok(());
@@ -530,9 +544,6 @@ fn apply_limits_patch(cfg: &mut crate::config::Config, body: &serde_json::Value)
     if let Some(n) = field(patch, "max_tool_turns", 1, 100)? {
         cfg.limits.max_tool_turns = n as u32;
     }
-    if let Some(n) = field(patch, "max_history_messages", 1, 200)? {
-        cfg.limits.max_history_messages = n as u32;
-    }
     if let Some(n) = field(patch, "session_idle_evict_days", 1, 3650)? {
         cfg.limits.session_idle_evict_days = n as u32;
     }
@@ -542,18 +553,33 @@ fn apply_limits_patch(cfg: &mut crate::config::Config, body: &serde_json::Value)
     if let Some(n) = field(patch, "max_turn_tool_chars", 1_000, 4_000_000)? {
         cfg.limits.max_turn_tool_chars = n as usize;
     }
-    if let Some(n) = field(patch, "replay_full_turns", 0, 50)? {
-        cfg.limits.replay_full_turns = n as usize;
+    if let Some(n) = field(patch, "max_history_chars", 1_000, 10_000_000)? {
+        cfg.limits.max_history_chars = n as usize;
     }
-    if let Some(n) = field(patch, "replay_max_full_turns", 0, 50)? {
-        cfg.limits.replay_max_full_turns = n as usize;
+    Ok(())
+}
+
+/// Goes along with every question, so it shares the model's window with the
+/// code and the conversation.
+const MAX_INSTRUCTIONS_CHARS: usize = 20_000;
+
+/// Apply the `global_instructions` patch object from a `POST /v1/config` body.
+fn apply_instructions_patch(
+    cfg: &mut crate::config::Config,
+    body: &serde_json::Value,
+) -> Result<()> {
+    let Some(text) = body.pointer("/global_instructions/text") else {
+        return Ok(());
+    };
+    let text = text
+        .as_str()
+        .ok_or_else(|| Error::Validation("global_instructions.text must be a string".into()))?;
+    if text.chars().count() > MAX_INSTRUCTIONS_CHARS {
+        return Err(Error::Validation(format!(
+            "global_instructions.text must be at most {MAX_INSTRUCTIONS_CHARS} characters"
+        )));
     }
-    if let Some(n) = field(patch, "replay_result_chars", 0, 1_000_000)? {
-        cfg.limits.replay_result_chars = n as usize;
-    }
-    if let Some(n) = field(patch, "replay_turn_chars", 0, 4_000_000)? {
-        cfg.limits.replay_turn_chars = n as usize;
-    }
+    cfg.global_instructions.text = text.to_string();
     Ok(())
 }
 
@@ -571,6 +597,7 @@ async fn post_config(
     let mut candidate = cfg.clone();
     apply_provider_patch(&mut candidate, &body, &state.install_key)?;
     apply_limits_patch(&mut candidate, &body)?;
+    apply_instructions_patch(&mut candidate, &body)?;
     let new_provider = if provider_changed {
         Some(crate::provider::build_provider(
             &candidate,
@@ -655,7 +682,7 @@ async fn provider_models(
 }
 
 /// Report which credentials are detectable in the daemon's environment, so the
-/// config UI can offer a one-click "no key needed" option.
+/// settings page can offer a one-click "no key needed" option.
 ///
 /// Reflects ambient env vars only (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`).
 async fn provider_detected() -> Json<DetectedCredentials> {
@@ -728,7 +755,7 @@ async fn provider_capabilities() -> Json<serde_json::Value> {
     Json(serde_json::Value::Object(map))
 }
 
-/// Caps that suit a given context window. Read-only: the config UI fills the
+/// Caps that suit a given context window. Read-only: the settings page fills the
 /// form with these and the user saves them, so a model switch never rewrites
 /// `review.toml` behind their back.
 async fn limits_derive(
@@ -879,570 +906,6 @@ async fn verbs() -> Json<Vec<VerbDescriptor>> {
     Json(catalog_descriptors())
 }
 
-/// Minimal config UI. Static HTML, no templating — the page reads its
-/// bearer token from `?token=...` (per spec, same as the WS upgrade) and
-/// posts to `/v1/config`. The token never appears in stored markup; it's
-/// only ever in the URL the wrapper opens, which is the same surface the
-/// user already trusts to launch the daemon.
-async fn config_ui() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        CONFIG_UI_HTML,
-    )
-}
-
-const CONFIG_UI_HTML: &str = r#"<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<title>Libre CR — Configuration</title>
-<style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-         max-width: 36rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  h1 { font-size: 1.4rem; margin-bottom: 0.25rem; }
-  p.lede { color: #555; margin-top: 0; }
-  label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 600; }
-  input, select { width: 100%; padding: 0.4rem; box-sizing: border-box;
-                  font: inherit; }
-  button { margin-top: 1rem; padding: 0.5rem 1rem; font: inherit; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-  /* A grid child's display beats the UA's [hidden] rule; say it explicitly. */
-  [hidden] { display: none !important; }
-  #status { margin-top: 0.75rem; font-size: 0.9rem; }
-  .ok { color: #064; } .err { color: #803; }
-  small { color: #777; }
-  .modelRow { display: flex; gap: 0.5rem; align-items: center; }
-  .modelRow select { flex: 1; }
-  .modelRow button { margin-top: 0; white-space: nowrap; }
-  .hint { font-size: 0.85rem; color: #064; margin: 0.25rem 0 0; }
-  .modelStatus { font-size: 0.85rem; color: #555; margin: 0.25rem 0 0; }
-  .modelStatus.err { color: #803; }
-label.inline { display: flex; align-items: center; gap: 6px; font-weight: normal; margin-top: 4px; }
-</style>
-</head>
-<body>
-<h1>Libre CR — Configuration</h1>
-<p class="lede">Edit the LLM provider and context settings used by this review daemon. Changes are written to <code>review.toml</code> immediately.</p>
-
-<form id="cfgForm">
-  <label for="kind">Provider</label>
-  <select id="kind" name="kind">
-    <option value="mock">mock (no network)</option>
-    <option value="anthropic">anthropic</option>
-    <option value="openai_compat">openai_compat</option>
-    <option value="chatgpt">chatgpt (Plus/Pro subscription)</option>
-  </select>
-
-  <div id="modelField">
-    <label for="modelSelect">Model</label>
-    <div class="modelRow">
-      <select id="modelSelect" name="modelSelect">
-        <option value="__manual__">Other / type manually</option>
-      </select>
-      <button type="button" id="fetchModels">Fetch models</button>
-    </div>
-    <input id="model" name="model" type="text" autocomplete="off" placeholder="model id" />
-    <p id="modelStatus" class="modelStatus" aria-live="polite"></p>
-  </div>
-
-  <div class="row">
-    <div id="maxTokensField">
-      <label for="max_tokens">Max tokens <small>(per answer)</small></label>
-      <input id="max_tokens" name="max_tokens" type="number" min="1" />
-      <p id="maxTokensHint" class="hint" hidden></p>
-    </div>
-    <div id="temperatureField">
-      <label for="temperature">Temperature</label>
-      <input id="temperature" name="temperature" type="number" step="any" min="0" max="2" />
-    </div>
-  </div>
-
-  <div id="endpointField">
-    <label for="endpoint">Endpoint <small>(blank = provider default)</small></label>
-    <input id="endpoint" name="endpoint" type="text" autocomplete="off" />
-  </div>
-
-  <div id="apiKeyField">
-    <label for="api_key">API key <small>(stored encrypted)</small></label>
-    <input id="api_key" name="api_key" type="password" autocomplete="off" placeholder="leave blank to keep current" />
-    <label class="inline"><input id="clear_key" type="checkbox" /> Clear the saved key (use the environment variable, or none)</label>
-  </div>
-  <p id="detectedHint" class="hint" hidden></p>
-  <p id="ignoredHint" class="hint" hidden></p>
-
-  <div id="chatgptField" hidden>
-    <p class="hint">Signs in with your own ChatGPT Plus/Pro subscription, the same way OpenAI's
-    Codex CLI does, and spends that subscription instead of API credit. Intended for personal
-    use — not for a shared or hosted daemon.</p>
-    <button type="button" id="chatgptLogin">Sign in with ChatGPT</button>
-    <p id="chatgptStatus" class="hint" aria-live="polite"></p>
-  </div>
-
-  <h2>Context limits</h2>
-  <div class="modelRow">
-    <button type="button" id="deriveLimits" disabled>Size these to the model</button>
-    <span id="deriveHint" class="hint"></span>
-  </div>
-  <p class="lede">Caps on what reaches the model, so a long conversation cannot outgrow its
-  context window. The right values depend on that window: one <code>get_pr_diff</code> without
-  <code>paths</code> measured 589,499 chars (~168k tokens) on a real PR — over half of a
-  262k-token context in a single tool result.</p>
-  <p class="lede">Going over a cap never loses the answer. The tool result is shortened, the
-  model is told to narrow its next request, and the review panel says it happened.</p>
-
-  <div class="row">
-    <div>
-      <label for="max_tool_result_chars">Max chars per tool result</label>
-      <input id="max_tool_result_chars" type="number" min="1000" />
-    </div>
-    <div>
-      <label for="max_turn_tool_chars">Max tool output per answer</label>
-      <input id="max_turn_tool_chars" type="number" min="1000" />
-    </div>
-  </div>
-  <div class="row">
-    <div>
-      <label for="max_tool_turns">Max tool rounds per answer</label>
-      <input id="max_tool_turns" type="number" min="1" max="100" />
-    </div>
-    <div>
-      <label for="max_history_messages">Max history messages replayed</label>
-      <input id="max_history_messages" type="number" min="1" max="200" />
-    </div>
-  </div>
-  <div class="row">
-    <div>
-      <label for="replay_full_turns">Recent answers replayed with evidence</label>
-      <input id="replay_full_turns" type="number" min="0" max="50" />
-    </div>
-    <div>
-      <label for="replay_max_full_turns">Max answers replayed with evidence</label>
-      <input id="replay_max_full_turns" type="number" min="0" max="50" />
-    </div>
-  </div>
-  <div class="row">
-    <div>
-      <label for="replay_result_chars">Max chars per replayed tool result</label>
-      <input id="replay_result_chars" type="number" min="0" />
-    </div>
-    <div>
-      <label for="replay_turn_chars">Max replayed tool output per answer</label>
-      <input id="replay_turn_chars" type="number" min="0" />
-    </div>
-  </div>
-
-  <button type="submit">Save</button>
-  <div id="status" role="status" aria-live="polite"></div>
-</form>
-
-<script>
-(function () {
-  var qs = new URLSearchParams(window.location.search);
-  var token = qs.get("token") || "";
-  var headers = { "content-type": "application/json" };
-  if (token) headers["authorization"] = "Bearer " + token;
-  var status = document.getElementById("status");
-  var kindEl = document.getElementById("kind");
-  var modelEl = document.getElementById("model");
-  var modelSelect = document.getElementById("modelSelect");
-  var modelStatus = document.getElementById("modelStatus");
-  var detectedHint = document.getElementById("detectedHint");
-  var apiKeyField = document.getElementById("apiKeyField");
-  var apiKeyEl = document.getElementById("api_key");
-  var clearKeyEl = document.getElementById("clear_key");
-  // Blank field = keep the stored key; the checkbox sends api_key: "" to clear it.
-  function apiKeyPatch(target) {
-    if (apiKeyEl.value) target.api_key = apiKeyEl.value;
-    else if (clearKeyEl.checked) target.api_key = "";
-  }
-  var endpointEl = document.getElementById("endpoint");
-  // Detected ambient credentials, keyed by provider kind.
-  var detected = { anthropic: false, openai_compat: false };
-  function setStatus(msg, ok) {
-    status.textContent = msg;
-    status.className = ok ? "ok" : "err";
-  }
-  function setModelStatus(msg, isErr) {
-    modelStatus.textContent = msg || "";
-    modelStatus.className = isErr ? "modelStatus err" : "modelStatus";
-  }
-  var ENV_VARS = { anthropic: "ANTHROPIC_API_KEY", openai_compat: "OPENAI_API_KEY" };
-  // Every `[limits]` cap the page edits. One list so load and save cannot
-  // drift apart, and adding a cap is one entry plus one input.
-  var LIMIT_KEYS = [
-    "max_tool_result_chars", "max_turn_tool_chars",
-    "max_tool_turns", "max_history_messages",
-    "replay_full_turns", "replay_max_full_turns",
-    "replay_result_chars", "replay_turn_chars",
-  ];
-  function limitsPatch() {
-    var out = {};
-    LIMIT_KEYS.forEach(function (k) {
-      var el = document.getElementById(k);
-      if (el && el.value !== "") out[k] = Number(el.value);
-    });
-    return out;
-  }
-  // Show the "detected key" hint next to the API-key field when the selected
-  // provider has an ambient credential in the daemon's environment.
-  function updateDetectedHint() {
-    var kind = kindEl.value;
-    detectedHint.hidden = true;
-    detectedHint.textContent = "";
-    if (detected[kind] && ENV_VARS[kind]) {
-      detectedHint.hidden = false;
-      detectedHint.textContent =
-        "✓ " + ENV_VARS[kind] +
-        " detected in the daemon's environment — leave the key blank to use it.";
-    }
-  }
-  // Keep the free-text model input as the source of truth. The dropdown is a
-  // convenience: picking a real model copies it into the text input; picking
-  // "Other / type manually" leaves the text input for hand entry.
-  modelSelect.addEventListener("change", function () {
-    if (modelSelect.value !== "__manual__") {
-      modelEl.value = modelSelect.value;
-      applyModelMaxOutput(true);
-    }
-  });
-  // The subscription provider has no key field: it has a sign-in.
-  var chatgptField = document.getElementById("chatgptField");
-  var chatgptStatusEl = document.getElementById("chatgptStatus");
-  var ignoredHint = document.getElementById("ignoredHint");
-  var apiKeyField = document.getElementById("apiKeyField");
-  var chatgptPoll = null;
-  // What each provider kind reads, from `GET /v1/provider/capabilities`.
-  // Until it arrives every field stays editable: a slow fetch must not look
-  // like an unsupported field.
-  var capabilities = {};
-  // Context window per fetched model id — only for providers that report one
-  // (`ModelInfo.context_tokens`). Cleared whenever the list is refetched.
-  var modelContext = {};
-  // Max *output* tokens per model, where a provider states one. A different
-  // number from the context window: that covers input and output together, and
-  // sending it as max_tokens is rejected.
-  var modelMaxOutput = {};
-  function refreshChatgptStatus() {
-    return fetch("/v1/provider/chatgpt/status", { headers: headers }).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    }).then(function (st) {
-      if (st.signed_in) {
-        chatgptStatusEl.textContent = "✓ signed in" + (st.account_id ? " (" + st.account_id + ")" : "");
-      } else if (st.pending) {
-        chatgptStatusEl.textContent = "waiting for the browser…";
-      } else {
-        chatgptStatusEl.textContent = "signed out";
-      }
-      // Stop polling once the sign-in settles either way.
-      if (!st.pending && chatgptPoll) { clearInterval(chatgptPoll); chatgptPoll = null; }
-      return st;
-    }).catch(function () { chatgptStatusEl.textContent = "status unavailable"; });
-  }
-  // Hide what this provider ignores. A disabled input still reads as a
-  // setting that exists and is merely unavailable; the field simply does not
-  // apply here, so it is not shown. The one-line summary says what is gone,
-  // so nothing vanishes without explanation.
-  var IGNORED_LABELS = {
-    temperature: "temperature",
-    max_tokens: "max tokens",
-    endpoint: "endpoint",
-    model: "model",
-  };
-  function applyCapabilities() {
-    var caps = capabilities[kindEl.value];
-    var ignored = [];
-    var fields = {
-      temperature: document.getElementById("temperatureField"),
-      max_tokens: document.getElementById("maxTokensField"),
-      endpoint: document.getElementById("endpointField"),
-      model: document.getElementById("modelField"),
-    };
-    Object.keys(fields).forEach(function (key) {
-      var supported = !caps || caps[key] !== false;
-      fields[key].hidden = !supported;
-      if (!supported) ignored.push(IGNORED_LABELS[key]);
-    });
-    var listSupported = !caps || caps.model_list !== false;
-    document.getElementById("fetchModels").hidden = !listSupported;
-    ignoredHint.hidden = ignored.length === 0;
-    ignoredHint.textContent = ignored.length
-      ? "Not used by this provider, so not shown: " + ignored.join(", ") + "."
-      : "";
-    // The key field is replaced by the sign-in, not merely hidden.
-    apiKeyField.hidden = !!(caps && caps.api_key === false);
-  }
-  function updateProviderFields() {
-    var isChatgpt = kindEl.value === "chatgpt";
-    chatgptField.hidden = !isChatgpt;
-    if (isChatgpt) refreshChatgptStatus();
-    applyCapabilities();
-    updateDetectedHint();
-  }
-  document.getElementById("chatgptLogin").addEventListener("click", function () {
-    chatgptStatusEl.textContent = "starting…";
-    fetch("/v1/provider/chatgpt/login", { method: "POST", headers: headers }).then(function (r) {
-      return r.json().then(function (b) { return { ok: r.ok, body: b }; });
-    }).then(function (res) {
-      if (!res.ok) {
-        // A port clash is the common one, and it has to be readable.
-        chatgptStatusEl.textContent = (res.body && res.body.message) || "sign-in could not start";
-        return;
-      }
-      window.open(res.body.authorize_url, "_blank", "noopener");
-      chatgptStatusEl.textContent = "waiting for the browser…";
-      if (chatgptPoll) clearInterval(chatgptPoll);
-      chatgptPoll = setInterval(refreshChatgptStatus, 2000);
-    }).catch(function () { chatgptStatusEl.textContent = "sign-in could not start"; });
-  });
-  // Switching provider clears what belonged to the old one. An endpoint left
-  // over from another provider is not a harmless default: a ChatGPT sign-in
-  // pointed at an OpenRouter endpoint asked the wrong server for its models
-  // and got a confident, wrong answer back.
-  kindEl.addEventListener("change", function () {
-    endpointEl.value = "";
-    modelEl.value = "";
-    // Context windows and output ceilings belong to the provider that
-    // reported them. Two providers can serve the same model id with different
-    // limits, so carrying these across would size caps from the wrong model.
-    modelContext = {};
-    modelMaxOutput = {};
-    modelSelect.innerHTML = '<option value="__manual__">Other / type manually</option>';
-    modelSelect.value = "__manual__";
-    modelStatus.textContent = "";
-    apiKeyEl.value = "";
-    clearKeyEl.checked = false;
-    updateProviderFields();
-  });
-
-  fetch("/v1/provider/capabilities", { headers: headers }).then(function (r) {
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return r.json();
-  }).then(function (c) {
-    capabilities = c || {};
-    applyCapabilities();
-  }).catch(function () { /* everything stays editable */ });
-
-  fetch("/v1/provider/detected", { headers: headers }).then(function (r) {
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return r.json();
-  }).then(function (d) {
-    detected.anthropic = !!d.anthropic;
-    detected.openai_compat = !!d.openai;
-    updateDetectedHint();
-  }).catch(function () { /* hint is best-effort */ });
-
-  fetch("/v1/config", { headers: headers }).then(function (r) {
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return r.json();
-  }).then(function (cfg) {
-    var p = cfg.provider || {};
-    kindEl.value = p.kind || "mock";
-    updateProviderFields();
-    modelEl.value = p.model || "";
-    document.getElementById("max_tokens").value = p.max_tokens || 4096;
-    document.getElementById("temperature").value = p.temperature != null ? p.temperature : 0;
-    endpointEl.value = p.endpoint || "";
-    var l = cfg.limits || {};
-    LIMIT_KEYS.forEach(function (k) {
-      var el = document.getElementById(k);
-      if (el && l[k] != null) el.value = l[k];
-    });
-    updateDetectedHint();
-    setStatus("Loaded current settings.", true);
-  }).catch(function (e) {
-    setStatus("Could not load current settings: " + e.message, false);
-  });
-
-  function providerPatch() {
-    var patch = { kind: kindEl.value, endpoint: endpointEl.value };
-    apiKeyPatch(patch);
-    return patch;
-  }
-
-  document.getElementById("fetchModels").addEventListener("click", function () {
-    setModelStatus("Fetching models…", false);
-    // Dropped before the request, not after a successful one: a refresh that
-    // fails must not leave the previous provider's numbers in place.
-    modelContext = {};
-    modelMaxOutput = {};
-    fetch("/v1/provider/models", {
-      method: "POST", headers: headers,
-      body: JSON.stringify({ provider: providerPatch() }),
-    }).then(function (r) {
-      return r.json().then(function (data) {
-        if (!r.ok) {
-          var msg = (data && data.message) ? data.message : ("HTTP " + r.status);
-          throw new Error(msg);
-        }
-        return data;
-      });
-    }).then(function (data) {
-      var models = (data && data.models) || [];
-      // Rebuild the dropdown, keeping the manual option first.
-      modelSelect.innerHTML = "";
-      var manual = document.createElement("option");
-      manual.value = "__manual__";
-      manual.textContent = "Other / type manually";
-      modelSelect.appendChild(manual);
-      modelContext = {};
-      modelMaxOutput = {};
-      models.forEach(function (m) {
-        var opt = document.createElement("option");
-        opt.value = m.id;
-        var label = m.display_name ? (m.display_name + " (" + m.id + ")") : m.id;
-        if (m.context_tokens) {
-          label += " — " + m.context_tokens.toLocaleString() + " tokens";
-          modelContext[m.id] = m.context_tokens;
-        }
-        if (m.max_output_tokens) modelMaxOutput[m.id] = m.max_output_tokens;
-        opt.textContent = label;
-        modelSelect.appendChild(opt);
-      });
-      // If the current text value matches a fetched model, preselect it.
-      var match = models.some(function (m) { return m.id === modelEl.value; });
-      modelSelect.value = match ? modelEl.value : "__manual__";
-      setModelStatus("Loaded " + models.length + " model(s). Pick one or type your own.", false);
-      updateDeriveButton();
-      applyModelMaxOutput(false);
-    }).catch(function (e) {
-      setModelStatus("Could not fetch models: " + e.message + " You can still type the model id.", true);
-    });
-  });
-
-  // Fill the caps from the selected model's context window. It overwrites
-  // values the user may have tuned, so it asks first — and it only ever
-  // touches the form: nothing is stored until Save.
-  var deriveBtn = document.getElementById("deriveLimits");
-  var deriveHint = document.getElementById("deriveHint");
-  function selectedContext() {
-    return modelContext[modelEl.value] || 0;
-  }
-  function updateDeriveButton() {
-    var ctx = selectedContext();
-    deriveBtn.disabled = !ctx;
-    deriveHint.textContent = ctx
-      ? "from " + ctx.toLocaleString() + "-token context"
-      : "fetch models and pick one that reports a context window";
-  }
-  // The model's output ceiling, when it states one: the input takes it as a
-  // `max`, so the browser blocks saving more, and anything lower is fine —
-  // that is the reviewer's call, not the model's.
-  var maxTokensEl = document.getElementById("max_tokens");
-  var maxTokensHint = document.getElementById("maxTokensHint");
-  // What to fill in when a model is picked comes from the daemon
-  // (`config::suggested_max_tokens`), not from a constant here: it is the same
-  // policy question as the character caps, and one formula with tests beats
-  // two numbers that drift.
-  function suggestMaxTokens() {
-    var ctx = modelContext[modelEl.value] || 0;
-    var cap = modelMaxOutput[modelEl.value] || 0;
-    if (!ctx && !cap) return;
-    var q = "/v1/limits/derive?context_tokens=" + (ctx || 32768) +
-      (cap ? "&max_output_tokens=" + cap : "");
-    fetch(q, { headers: headers }).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    }).then(function (d) {
-      maxTokensEl.value = d.max_tokens;
-      applyModelMaxOutput(false);
-    }).catch(function () { /* leave whatever is there */ });
-  }
-  function applyModelMaxOutput(prefill) {
-    var cap = modelMaxOutput[modelEl.value] || 0;
-    var ctx = modelContext[modelEl.value] || 0;
-    if (prefill) {
-      suggestMaxTokens();
-      return;
-    }
-    if (cap && Number(maxTokensEl.value) > cap) {
-      // Only clamp what the model cannot honour; a deliberate setting stands.
-      maxTokensEl.value = cap;
-    }
-    if (cap) maxTokensEl.setAttribute("max", cap);
-    else maxTokensEl.removeAttribute("max");
-    var parts = [];
-    if (cap) parts.push("model ceiling " + cap.toLocaleString());
-    if (ctx) {
-      var room = ctx - Number(maxTokensEl.value || 0);
-      parts.push("leaves ~" + Math.max(0, room).toLocaleString() + " tokens of input room");
-    }
-    maxTokensHint.hidden = parts.length === 0;
-    maxTokensHint.textContent = parts.length
-      ? parts.join(" · ") + ". This caps one answer; it is not reserved capacity."
-      : "";
-  }
-  maxTokensEl.addEventListener("input", function () { applyModelMaxOutput(false); });
-  modelEl.addEventListener("input", function () {
-    updateDeriveButton();
-    applyModelMaxOutput(false);
-  });
-  modelSelect.addEventListener("change", updateDeriveButton);
-  deriveBtn.addEventListener("click", function () {
-    var ctx = selectedContext();
-    if (!ctx) return;
-    if (!window.confirm(
-      "Replace the four character caps below — and the max tokens per answer — " +
-      "with values sized to a " + ctx.toLocaleString() + "-token context?\n\n" +
-      "This only fills the form — nothing is saved until you press Save."
-    )) return;
-    var capQ = modelMaxOutput[modelEl.value]
-      ? "&max_output_tokens=" + modelMaxOutput[modelEl.value]
-      : "";
-    fetch("/v1/limits/derive?context_tokens=" + ctx + capQ, { headers: headers }).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    }).then(function (d) {
-      ["max_tool_result_chars", "max_turn_tool_chars", "replay_result_chars", "replay_turn_chars"]
-        .forEach(function (k) { document.getElementById(k).value = d[k]; });
-      // The answer's headroom comes out of the same window, so it is part of
-      // the same sizing rather than a separate decision.
-      maxTokensEl.value = d.max_tokens;
-      applyModelMaxOutput(false);
-      setStatus("Filled from a " + ctx.toLocaleString() + "-token context at " +
-        d.chars_per_token + " chars/token. Review, then Save.", true);
-    }).catch(function (e) {
-      setStatus("Could not size the caps: " + e.message, false);
-    });
-  });
-  updateDeriveButton();
-
-  document.getElementById("cfgForm").addEventListener("submit", function (ev) {
-    ev.preventDefault();
-    var body = { provider: {
-      kind: kindEl.value,
-      model: modelEl.value,
-      max_tokens: Number(document.getElementById("max_tokens").value),
-      temperature: Number(document.getElementById("temperature").value),
-      endpoint: endpointEl.value,
-    }, limits: limitsPatch() };
-    apiKeyPatch(body.provider);
-    fetch("/v1/config", {
-      method: "POST", headers: headers, body: JSON.stringify(body),
-    }).then(function (r) {
-      // A rejected cap answers 400 with the reason ("must be between …"), so
-      // read the body rather than reporting a bare status.
-      return r.json().catch(function () { return null; }).then(function (data) {
-        if (!r.ok) {
-          throw new Error((data && data.message) ? data.message : "HTTP " + r.status);
-        }
-        return data;
-      });
-    }).then(function () {
-      setStatus("Saved.", true);
-      apiKeyEl.value = "";
-      clearKeyEl.checked = false;
-    }).catch(function (e) {
-      setStatus("Save failed: " + e.message, false);
-    });
-  });
-})();
-</script>
-</body>
-</html>
-"#;
-
 #[cfg(test)]
 mod patch_tests {
     use super::*;
@@ -1454,16 +917,30 @@ mod patch_tests {
     fn a_worktree_behind_the_pr_head_is_not_ready() {
         let (old, new) = (Some("aaa"), Some("bbb"));
         // Never prepared: wait, and it is a first clone.
-        assert_eq!(worktree_freshness(false, None, new), (false, false));
+        let pending = Some("worktree_pending");
+        assert_eq!(worktree_wait(false, false, None, new), pending);
         // Prepared and on the commit the page shows: go.
-        assert_eq!(worktree_freshness(true, new, new), (true, false));
+        assert_eq!(worktree_wait(true, true, new, new), None);
         // Prepared, but on an older commit: wait, and call it an update.
-        assert_eq!(worktree_freshness(true, old, new), (false, true));
+        let updating = Some("worktree_updating");
+        assert_eq!(worktree_wait(true, true, old, new), updating);
+        assert_eq!(worktree_wait(true, false, old, new), updating);
         // Prepared at an unknown commit — an older daemon, or a prepare that
         // could not report one. Refreshed rather than trusted.
-        assert_eq!(worktree_freshness(true, None, new), (false, true));
+        assert_eq!(worktree_wait(true, true, None, new), updating);
         // The page states no SHA: nothing to compare, so nothing to redo.
-        assert_eq!(worktree_freshness(true, old, None), (true, false));
+        assert_eq!(worktree_wait(true, true, old, None), None);
+    }
+
+    /// The right commit says nothing about the base branch, which only a
+    /// prepare refreshes.
+    #[test]
+    fn a_worktree_from_an_earlier_run_is_checked_once() {
+        let sha = Some("aaa");
+        let checking = Some("worktree_checking");
+        assert_eq!(worktree_wait(true, false, sha, sha), checking);
+        assert_eq!(worktree_wait(true, false, sha, None), checking);
+        assert_eq!(worktree_wait(true, true, sha, sha), None);
     }
 
     /// The failure this replaced: the same SHA arriving twice used to read as
@@ -1473,8 +950,8 @@ mod patch_tests {
         // Page and stored head agree — the old check's "no change" case — but
         // the worktree is still on the previous commit.
         assert_eq!(
-            worktree_freshness(true, Some("old"), Some("new")),
-            (false, true)
+            worktree_wait(true, true, Some("old"), Some("new")),
+            Some("worktree_updating")
         );
     }
 

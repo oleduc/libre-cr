@@ -21,7 +21,7 @@ If `libre-cr-code` is "an MCP server for any repo," `libre-cr-review` is "the as
 
 ## HTTP / WebSocket API (Extension Transport)
 
-All endpoints except `POST /v1/pair` (code redemption — how the extension obtains a token; rate-limited), `GET /v1/health` and `GET /config-ui` (the static page; the JSON calls it makes are authenticated with the token from its own query string) require `Authorization: Bearer <token>`. CORS is permissive (`*`): the bearer token is the security boundary, and a content script's requests carry the page origin (`https://github.com`), not the extension's, so an origin allowlist cannot work. All responses are JSON unless noted.
+All endpoints except `POST /v1/pair` (code redemption — how the extension obtains a token; rate-limited) and `GET /v1/health` require `Authorization: Bearer <token>`. CORS is permissive (`*`): the bearer token is the security boundary, and a content script's requests carry the page origin (`https://github.com`), not the extension's, so an origin allowlist cannot work. All responses are JSON unless noted.
 
 ### Sessions
 
@@ -30,10 +30,10 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 - **`POST /v1/sessions`**
   Body: `{ pr_url: string, pr_data: ScrapedPRData }`
   Creates or updates a session for this PR. The extension calls this on PR page load with everything it could scrape. Response includes the session id and worktree readiness state.
-  Returns: `{ session_id, worktree_ready: bool, repo_local_path: string | null, pending_action: string | null, pr_diff_changed: bool, head_sha: string | null }`. `pending_action` is `"worktree_pending"` while the worktree is being prepared in the background; `pr_diff_changed` is `true` when the incoming `head_sha` differs from the one previously recorded for this PR (drives the "PR diff changed" banner).
+  Returns: `{ session_id, worktree_ready: bool, repo_local_path: string | null, pending_action: string | null, pr_diff_changed: bool, head_sha: string | null }`. `pending_action` is `"worktree_pending"` while the worktree is being prepared in the background, `"worktree_updating"` when it is behind the page, and `"worktree_checking"` when it only has to be checked for this daemon run (§ Worktree freshness); `pr_diff_changed` is `true` when the incoming `head_sha` differs from the one previously recorded for this PR (drives the "PR diff changed" banner).
 
 - **`GET /v1/sessions/:id`**
-  Full session state: PR metadata, conversation turns, current worktree path.
+  Full session state: PR metadata, `messages` (the whole conversation, oldest first; see below), current worktree path.
 
 - **`GET /v1/sessions`**
   List sessions (recent first). Supports `?limit=`, `?since=`.
@@ -41,48 +41,64 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 - **`DELETE /v1/sessions/:id`**
   Drop conversation and any user notes for this PR. Does not remove the worktree (that's the code daemon's eviction job).
 
-### Ask / streaming Q&A
+- **`DELETE /v1/sessions/:id/messages`**
+  Clear the conversation: drop its messages and their tool calls, keep the notes. `409` while an answer is being written.
 
-- **`WS /v1/sessions/:id/ask`**
-  WebSocket upgrade. The client opens it once per Q&A turn (not per session — a fresh socket per question keeps state simple and lets either side disconnect cleanly).
+### Conversation
 
-  Client → server (first frame): `{ question: string, selection?: Selection, verb?: string, mute_presentations?: bool, context_turn_ids?: string[] }`
+The API is a chat API. A conversation is a list of **messages**; the daemon holds it, and a client only ever sends the new one.
 
-  A `Selection` carries the selected code's `text` alongside its coordinates, so the model never has to count lines to find what the reviewer pointed at. A fourth variant, `kind: "comment"`, carries a GitHub review thread — its comments, and the file, line and diff side it annotates (specified, not built; see `05-browser-extension.md` § Review-comment selection). `context_turn_ids` names earlier turns of this session whose tool results should be replayed in full — the panel sends the ones the reviewer has left expanded. Ids that do not belong to the session are ignored. Both are specified in `10-grounding-and-context.md`.
+```
+ChatMessage {
+  id, role: "user" | "assistant" | "note", status: "complete" | "stopped" | "error",
+  parts: [ { type: "text", text }
+         | { type: "context", selection }        ← what a user message is about
+         | { type: "tool", call_id, name, input, status: "ok" | "error",
+             preview, result_chars, truncated_from?, duration_ms } ],
+  created_at, action?, error?, usage?, severity?, source_message_id?
+}
+```
 
-  When `mute_presentations` is `true` the daemon does not register the presentation tools for that turn at all, so the model cannot emit `presentation_call` frames — the mute toggle genuinely suppresses presentations rather than relying on the extension to ignore them. The extension also gates locally as defense in depth: while muted it answers any stray `presentation_call` with `{ ok: false, error: "presentation_muted" }`.
+Parts are in the order they happened, so an answer's text and its tool calls interleave. Context belongs to the message it was sent with and stays there: a later message about other code does not change what an earlier one was about. Notes are part of the timeline and never reach the model. `preview` is the first 2,000 characters of a tool result; the daemon stores all of it.
 
-  Server → client frames:
+- **`WS /v1/sessions/:id/chat`**
+  One connection carries one message and its answer. A session answers one message at a time; a second connection meanwhile gets a `409`.
+
+  Client → server:
   ```
-  { type: "tool_call",          name, input, call_id }
-  { type: "tool_result",        call_id, result_preview, truncated_from? }
+  { type: "message", parts, action?, mute_presentations? }           ← first frame
+  { type: "presentation_result", call_id, ok, result?, error?, message? }
+  { type: "stop" }
+  ```
+
+  `parts` is text plus at most one context. A `Selection` carries the selected code's `text` alongside its coordinates, so the model never has to count lines to find what the reviewer pointed at; the `kind: "comment"` variant carries a GitHub review thread (see `05-browser-extension.md` § Review-comment selection). `action` is the id of a verb.
+
+  When `mute_presentations` is `true` the daemon does not register the presentation tools for that answer at all, so the model cannot emit `presentation_call` frames. The extension also gates locally as defense in depth: while muted it answers any stray `presentation_call` with `{ ok: false, error: "presentation_muted" }`.
+
+  Server → client:
+  ```
+  { type: "message_start",      user_message_id, message_id }
   { type: "text_delta",         text }
+  { type: "tool_call",          call_id, name, input }
+  { type: "tool_result",        call_id, status, preview, result_chars, truncated_from?, duration_ms }
   { type: "presentation_call",  call_id, tool, input }     ← needs client reply
-  { type: "done",               turn_id, usage: { input_tokens, output_tokens } }
+  { type: "message_done",       message: ChatMessage }
   { type: "error",              message, recoverable: bool }
   ```
 
-  Additional client → server frames (after the initial `{question,…}`):
-  ```
-  { type: "presentation_result", call_id, ok, result?, error?, message? }
-  ```
+  An accepted message ends in exactly one `message_done`, whichever way the answer ended. Its `message` is what `GET /v1/sessions/:id` will return for it, and replaces what the client put together from the deltas. An `error` frame means there is no answer: the message was refused, or the answer could not be stored.
 
-  `presentation_call` frames carry tool calls the LLM made that target the
-  extension (highlight, annotate, scroll, open_link, clear). The extension
-  executes them locally and replies with `presentation_result`. See
-  `09-presentation-tools.md`.
+  `presentation_call` frames carry tool calls the LLM made that target the extension (highlight, annotate, scroll, open_link, clear). The extension executes them locally and replies with `presentation_result`. See `09-presentation-tools.md`.
 
-  The `tool_call` / `tool_result` frames are visible to the UI so the panel can show a "thinking trace" the user can expand. This is intentional — reviewers want to know what the agent looked at before trusting the answer.
+  `truncated_from` is present only when a tool result was too large to hand the model whole; it carries the original size in characters so the panel can say so rather than presenting a shortened answer as complete. The answer always completes — see `10-grounding-and-context.md` § The context budget.
 
-  `truncated_from` is present only when a tool result was too large to hand the model whole; it carries the original size in characters so the panel can say so rather than presenting a shortened answer as complete. The turn always completes — see `10-grounding-and-context.md` § The context budget.
-
-  Cancellation: the client closes the socket. The server aborts the in-flight LLM call and any pending tool dispatches, but persists the partial turn (with status `cancelled`) so it remains in conversation history.
+  Stopping: on `stop`, or when the client goes away, the server aborts the LLM call and any pending tool dispatches. The text so far, the finished tool calls and the tokens spent are stored with status `stopped`, and stay part of the conversation.
 
 ### Notes
 
 - **`POST /v1/sessions/:id/notes`**
-  Body: `{ content: string, anchor?: Selection }`
-  Adds a user note to the conversation timeline. Equivalent to a "turn" without an LLM call. Used by the "I want to remember this" button.
+  Body: `{ content: string, anchor?: Selection, severity?: string, source_message_id?: string }`
+  Adds a user note to the conversation timeline. Used by the "I want to remember this" button.
 
 - **`PATCH /v1/sessions/:id/notes/:note_id`**
 - **`DELETE /v1/sessions/:id/notes/:note_id`**
@@ -96,15 +112,15 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 
 ### Config
 
-- **`GET /v1/config`** — non-sensitive config (provider kind, model, max_tokens, temperature, endpoint, limits, global instructions, mcp_server flags). API key is never returned.
-- **`POST /v1/config`** — update provider config from the daemon's own config web UI (NOT the extension; see "Configuration UI" below). The body is a partial `{ provider: { kind?, model?, max_tokens?, temperature?, endpoint?, api_key? } }` patch; a plaintext `api_key` is encrypted before it lands in the config. The route is transactional: it builds a candidate config, *proves a provider constructs from it* (so a typo'd `kind` is rejected with `400` before anything changes), atomically persists `review.toml`, then commits and hot-swaps the running provider. A failed disk write is a `500` with nothing applied — never a silent `{ok:true}` that evaporates on restart. **Provider changes take effect immediately, with no daemon restart** (the running provider is held behind a swappable cell that this route updates).
+- **`GET /v1/config`** — non-sensitive config (provider kind, model, max_tokens, temperature, endpoint, limits, global instructions, mcp_server flags). The API key is never returned; `provider.has_api_key` says whether one is stored.
+- **`POST /v1/config`** — update the config from the extension's settings page (see § Settings below). The body is a partial `{ provider: { kind?, model?, max_tokens?, temperature?, endpoint?, api_key? }, limits: { … }, global_instructions: { text } }` patch; what it doesn't mention stays. Instructions are at most 20,000 characters. An empty `api_key` clears the stored one; a plaintext `api_key` is encrypted before it lands in the config. The route is transactional: it builds a candidate config, *proves a provider constructs from it* (so a typo'd `kind` is rejected with `400` before anything changes), atomically persists `review.toml`, then commits and hot-swaps the running provider. A failed disk write is a `500` with nothing applied — never a silent `{ok:true}` that evaporates on restart. **Provider changes take effect immediately, with no daemon restart** (the running provider is held behind a swappable cell that this route updates).
 - **`POST /v1/config/validate`** — validate a provider. With no body it validates the *currently-stored* provider; with a provider patch body it validates that candidate. Either way it builds the provider fresh and calls `validate()` — never the stale startup snapshot.
-- **`POST /v1/provider/models`** — list the models offered by a *candidate* provider. The body is a provider patch (same shape as `POST /v1/config`); the daemon applies it to a clone of the current config, builds an ephemeral provider, and returns `{ models: [{ id, display_name? }] }`. Nothing is persisted. Lets the config UI populate a model dropdown for a new provider+key before saving. Providers opt in; ones that don't support listing return a validation error.
-- **`GET /v1/provider/detected`** → `{ anthropic, openai }`. Reports which ambient env vars (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) are set in the daemon's environment so the config UI can offer a "leave the key blank" path.
+- **`POST /v1/provider/models`** — list the models offered by a *candidate* provider. The body is a provider patch (same shape as `POST /v1/config`); the daemon applies it to a clone of the current config, builds an ephemeral provider, and returns `{ models: [{ id, display_name? }] }`. Nothing is persisted. Lets the settings page list the models for a new provider+key before saving, which is also its check that they work. The stored key is only used for the endpoint it was saved with. Providers opt in; ones that don't support listing return a validation error.
+- **`GET /v1/provider/detected`** → `{ anthropic, openai }`. Reports which ambient env vars (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) are set in the daemon's environment so the settings page can say that no key is needed.
 
 ### Health
 
-- **`GET /v1/health`** → `{ ok, version, protocol_version, code_daemon: { connected, version } }`. `protocol_version` is `libre_cr_common::PROTOCOL_VERSION`; the extension does a soft compatibility check against its own copy. The `code_daemon` block reflects the real child state via the wrapper's health hook (the `{connected:true, version:"mock"}` fallback exists only for in-process tests).
+- **`GET /v1/health`** → `{ ok, version, protocol_version, code_daemon: { connected, version } }`. `protocol_version` is `libre_cr_common::PROTOCOL_VERSION`; the extension only talks to a daemon that speaks its own version. The `code_daemon` block reflects the real child state via the wrapper's health hook (the `{connected:true, version:"mock"}` fallback exists only for in-process tests).
 - **`GET /v1/health/code-daemon`** → detailed code-daemon health (`connected`, `version`, `last_error`, `restart_count`).
 
 ### Pairing
@@ -114,12 +130,8 @@ A **session** corresponds 1:1 with a PR (identified by `pr_url`). It holds the c
 
 ### Search and verbs
 
-- **`GET /v1/search?q=&limit=`** — cross-session full-text search over the conversation history (SQLite FTS5). Returns `{ results: [{ session_id, pr_url, turn_id, snippet, score }] }`.
+- **`GET /v1/search?q=&limit=`** — cross-session full-text search over the conversation history (SQLite FTS5). Returns `{ results: [{ session_id, pr_url, message_id, snippet, score }] }`.
 - **`GET /v1/verbs`** — the investigation-verb catalog as `[{ id, label, required_selection, description, suggested_tools }]`. See `06-investigation-verbs.md`.
-
-### Configuration UI
-
-- **`GET /config-ui`** — a self-contained static HTML configuration page (no templating). It reads its bearer token from `?token=` and posts to `/v1/config`, fetches `/v1/provider/models` and `/v1/provider/detected`. See § Configuration UI below.
 
 ## MCP Server Surface (External Clients)
 
@@ -280,9 +292,9 @@ Key properties:
 
 - **Streaming text** flows to the UI as it arrives. Tool calls also stream so the panel can show what's happening.
 - **Tool calls within a single LLM turn run in parallel** via `join_all`. A typical "find callers and history" question results in 2-3 concurrent tool dispatches; their result blocks are reassembled in the model's original order.
-- **Bounded** by `[limits] max_tool_turns` (default 25) — a config field, not a constant; the pseudo-code above uses `MAX_TOOL_TURNS`/`MAX_HISTORY` as shorthand for `ctx.limits.max_tool_turns` and `max_history_messages`. Past the bound, the agent has clearly gone off the rails — return an error. (Verbs that legitimately need many turns should chain explicitly, not blow this budget.)
-- **Cancellation** is via `tokio::select!` on the client-disconnect signal; partial state is persisted with `cancelled` status.
-- **Token usage is real.** The Anthropic stream parser reads `input_tokens` from `message_start` (`message.usage`) and `output_tokens` + `stop_reason` from `message_delta` (the API does not put them on `message_stop`); the OpenAI-compatible parser requests `stream_options: { include_usage: true }`. The final `done` frame and the per-turn `usage_in`/`usage_out` columns carry the actual tallies.
+- **Bounded** by `[limits] max_tool_turns` (default 25) — a config field, not a constant; the pseudo-code above uses `MAX_TOOL_TURNS` as shorthand for `ctx.limits.max_tool_turns`. Past the bound, the agent has clearly gone off the rails — return an error. (Verbs that legitimately need many turns should chain explicitly, not blow this budget.)
+- **Stopping** is via `tokio::select!` on the client's `stop` or its disconnect. Every ending — answered, stopped, failed — goes through the one place that stores the turn, with whatever it had by then.
+- **Token usage is real.** The Anthropic stream parser reads `input_tokens` from `message_start` (`message.usage`) and `output_tokens` + `stop_reason` from `message_delta` (the API does not put them on `message_stop`); the OpenAI-compatible parser requests `stream_options: { include_usage: true }`. The final message and the per-turn `usage_in`/`usage_out` columns carry the actual tallies.
 - **Turn ordinals are assigned inside the insert transaction** (`insert_turn_auto_ordinal`) so concurrent note/turn writes on a session can't collide on the `UNIQUE(session_id, ordinal)` constraint.
 
 ## Tool Router
@@ -301,7 +313,7 @@ When the agent invokes a tool, the router dispatches by category:
 
 The tool's `repo_path` argument is set automatically for tools that take one — the router knows the current session's worktree path and injects it. The agent never has to know the local filesystem layout.
 
-The presentation-tool category is only registered for turns that have an active WebSocket (i.e., reached via the extension's `/v1/sessions/:id/ask`). When the same agent loop is reached via the daemon's external MCP server (`ask_about_pr`), there is no extension to talk to and presentation tools are not registered. The agent simply doesn't see them in that mode.
+The presentation-tool category is only registered for turns that have an active WebSocket (i.e., reached via the extension's `/v1/sessions/:id/chat`). When the same agent loop is reached via the daemon's external MCP server (`ask_about_pr`), there is no extension to talk to and presentation tools are not registered. The agent simply doesn't see them in that mode.
 
 ## Internal Tools (Detailed)
 
@@ -394,10 +406,9 @@ returns a `ProviderCapabilities` saying which of the provider block's fields it
 actually reads; the default supports everything, so a provider opts *out* of
 what it ignores and forgetting to declare leaves fields editable rather than
 silently greying them out. `GET /v1/provider/capabilities` returns the map for
-every kind, and the config UI **hides** the rest rather than greying it out: a
+every kind, and the settings page **hides** the rest rather than greying it out: a
 disabled input still reads as a setting that exists and is merely unavailable,
-while these simply do not apply. One line names what is not shown, so nothing
-disappears without explanation.
+while these simply do not apply.
 
 | Provider | Ignores |
 |---|---|
@@ -408,7 +419,7 @@ disappears without explanation.
 **Model capabilities are the provider's to report.** `list_models` is the only
 place that knows how a given API describes its models, and `ModelInfo` is the
 shape every provider answers in — so a new provider implements one method and
-everything downstream (the config UI's picker, cap sizing) works without
+everything downstream (the settings page's picker, cap sizing) works without
 knowing which provider it is talking to. `context_tokens` is `None` where an
 API does not state a window; it is never inferred from a model id.
 
@@ -423,8 +434,8 @@ API does not state a window; it is never inferred from a model id.
 may *emit in one answer* and is sent to the API as such. `context_tokens` is
 the window holding input and output together — sending it as `max_tokens` is
 rejected by most APIs. The `[limits]` character caps bound what *we* feed in.
-The config UI labels the field "Max tokens (per answer)" for that reason and
-takes a model's stated output ceiling as the input's `max`.
+The settings page calls the field "Longest answer" for that reason, and
+names a model's stated output ceiling next to it.
 
 Picking a model fills in a **derived suggestion**, not that ceiling —
 `config::suggested_max_tokens(context_tokens, max_output_tokens)`, returned by
@@ -494,14 +505,14 @@ CLI performs, with the same public client id.
 **Personal use, and gated as such.** Every client that implements this flow
 states it is for personal development use, not for hosted or multi-user
 services, and libre-cr is a tool other people install. So: the kind is never a
-default, it is selected explicitly in the config UI, and the UI says in one
+default, it is selected explicitly in the settings page, and the UI says in one
 line that it spends the user's own subscription and is intended for personal
 use. No fallback ever selects it, and nothing about it is enabled by
 installing libre-cr.
 
 ### Sign-in
 
-PKCE authorization-code flow, driven from the config UI:
+PKCE authorization-code flow, driven from the settings page:
 
 | Step | What happens |
 |---|---|
@@ -598,8 +609,16 @@ When they differ, the session is not ready: `worktree_ready: false` with `pendin
 the panel says the branch is being updated rather than answering from the old
 tree. `prepare_worktree` is idempotent — it re-fetches and resets a diverged
 worktree — so one call both builds and refreshes one, and the scraped SHA is
-passed as `expected_sha` so a session that has not moved costs a local
-`rev-parse` rather than a network round trip.
+passed as `expected_sha` so a session that has not moved does not fetch its PR
+again.
+
+**The base branch can be stale on its own.** A checkout on the right commit is
+still prepared once per daemon run (`pending_action: "worktree_checking"`),
+which refreshes the repository's branches the first time. Without it, a PR that
+was opened before the base was ever refreshed kept the base of the original
+clone for good: a 20-file PR read as 1,959 files, four months of merged work
+included. The panel does not open itself for this wait, since the PR has
+nothing new to announce.
 
 Waiting is the point. `get_pr_diff`, `read_file` and `grep` all read that
 checkout, so answering from a tree known to be behind produces exactly the
@@ -655,7 +674,8 @@ CREATE TABLE turns (
   verb         TEXT,                        -- nullable
   question     TEXT,                        -- nullable for notes
   selection    TEXT,                        -- JSON; nullable
-  answer       TEXT,                        -- assistant final text; nullable for notes/cancelled
+  answer       TEXT,                        -- the answer's text, all rounds; nullable for notes
+  error        TEXT,                        -- why a turn with status "error" failed
   user_content TEXT,                        -- for kind="note": the user's note body
   severity     TEXT,                        -- for notes / agent-flagged issues
   usage_in     INTEGER,
@@ -674,6 +694,9 @@ CREATE TABLE tool_traces (
   output_json  TEXT NOT NULL,
   duration_ms  INTEGER NOT NULL,
   ok           INTEGER NOT NULL,            -- 0/1
+  round        INTEGER NOT NULL,            -- calls of one round were asked for together
+  answer_offset INTEGER NOT NULL,           -- bytes of the answer written before the call
+  truncated_from INTEGER,                   -- original size, when the model got less
   UNIQUE (turn_id, ordinal)
 );
 
@@ -682,6 +705,8 @@ CREATE VIRTUAL TABLE turns_fts USING fts5(
   content='turns', content_rowid='rowid'
 );
 ```
+
+A turn is stored as one row and read as two messages: the answer is cut at each round's `answer_offset`, so its text and its calls come back in the order they happened. Rows from before those columns existed have their calls first.
 
 Migrations live in a `_schema_version` table; the daemon refuses to run against a newer schema than it knows.
 
@@ -726,7 +751,6 @@ text = ""                      # prepended to system prompt every turn
 
 [limits]
 max_tool_turns = 25            # tool rounds before the model must answer
-max_history_messages = 30      # two per earlier exchange (question + answer)
 session_idle_evict_days = 90
 # Context caps. Everything the model sees is bounded, so a long conversation
 # cannot outgrow the model's context window. Exceeding a cap never fails the
@@ -735,10 +759,7 @@ session_idle_evict_days = 90
 # can say it happened.
 max_tool_result_chars = 20000  # one live tool result
 max_turn_tool_chars = 120000   # all live tool output for one answer
-replay_full_turns = 2          # recent answers replayed with their evidence
-replay_max_full_turns = 5      # ceiling incl. turns the panel expanded
-replay_result_chars = 20000    # per replayed tool result
-replay_turn_chars = 40000      # per replayed answer
+max_history_chars = 200000     # earlier conversation sent with a new message
 ```
 
 Why these are tunable rather than constants: the right values depend on the
@@ -746,32 +767,25 @@ model's context window, and the same PR can produce wildly different tool
 output. One `get_pr_diff` without `paths` measured 589,499 chars (~168k tokens)
 on a real PR — over half of a 262k-token context in a single tool result.
 
-## Configuration UI
+## Settings
 
-The extension does **not** edit daemon config — not the provider, not the API key, and not the `[limits]` caps. Two reasons: (a) the work happens in the daemon, so its settings belong there; (b) the extension's options page is a leaky abstraction across multiple PR-review surfaces, and splitting config across two editors is the same leak twice.
+The daemon owns its config, and the extension's settings page is the one editor for it (`05-browser-extension.md` § Settings Page). There used to be two: a page served by the daemon for the provider and the limits, and the extension's for pairing and the theme. The reviewer had to know which was where, and only one of them could look like the product. The daemon keeps what a page can't be trusted with: it validates every value, encrypts the key and never returns it.
 
-The daemon serves a minimal config UI at `http://127.0.0.1:<port>/config-ui` — a self-contained static HTML page, no templating. It reads its bearer token from the `?token=` query parameter (the wrapper's `libre-cr config` and the extension popup both open the URL with the token already appended) and attaches it as `Authorization: Bearer` on the JSON calls it makes. The token only ever appears in the URL the user already trusts to launch the daemon; it is never baked into stored markup.
+**The stored key is bound to where it was saved for.** A key is only ever sent to the kind and endpoint it was saved with. The page sends an empty `api_key` whenever the form names another, both when it lists models and when it saves, so changing the endpoint can't hand the old key to a new server.
 
-Selecting the `chatgpt` kind swaps the API-key field for a **Sign in with ChatGPT** button and a status line (signed in as, or signed out), driven by the two endpoints in § ChatGPT subscription provider. The same one-line notice about personal use lives next to it.
+**Changing the kind clears the fields that belonged to the previous one**: endpoint, model, key. A leftover endpoint is not a harmless default: it silently points the new provider at the old provider's server.
 
-Changing the provider kind clears the fields that belonged to the previous one — endpoint, model, the fetched model list, the key field. A leftover endpoint is not a harmless default: it silently points the new provider at the old provider's server.
+**Limits follow the model.** `GET /v1/limits/derive?context_tokens=N` returns the answer length and the character caps that suit a window. Picking a model whose window is known fills them into the form, and the page says so. It writes nothing: they reach `review.toml` when the form is saved.
 
-The limits fieldset offers **Size these to the model**: `GET /v1/limits/derive?context_tokens=N` returns the four character caps that suit that window, and the button fills them into the form. It is enabled only when the selected model reported a window, it asks for confirmation first because it overwrites values the user may have tuned, and — like every other control on the page — it writes nothing. The caps reach `review.toml` when the form is saved, never before.
+The division itself (`config::derive_limits`) is provider-agnostic: what a model's window *is* comes from the provider, how a window is divided into caps is one policy shared by all of them. Characters per token is stated explicitly (3.5, source code being denser than prose) rather than buried, and the fractions are the ones the hand-tuned defaults already imply at a 262k window — so applying it to an existing setup reproduces roughly what is configured rather than silently re-tuning it. Floors keep a small window from producing caps the agent loop cannot make progress under.
 
-The division itself (`config::derive_limits`) is provider-agnostic: what a model's window *is* comes from the provider, how a window is divided into caps is one policy shared by all of them. Characters per token is stated explicitly (3.5, source code being denser than prose) rather than buried, and the fractions are the ones the hand-tuned defaults already imply at a 262k window — so pressing it on an existing setup reproduces roughly what is configured rather than silently re-tuning it. Floors keep a small window from producing caps the agent loop cannot make progress under.
-
-That page is where both editable config blocks live: the provider settings **and** the `[limits]` context caps, in one form with one Save. It reads both from `GET /v1/config` and sends a `provider` and a `limits` patch to `POST /v1/config`. The `limits` patch is partial — unmentioned caps are left alone — and every value is range-checked, so a zero cap answers 400 with the reason rather than storing a config that hands the model empty tool results.
-
-The page lets the user set provider kind, model, max tokens, temperature, endpoint, and API key (posted to `POST /v1/config`). Two conveniences ride the supporting routes:
-
-- A **"Fetch models"** button calls `POST /v1/provider/models` with the in-progress provider+key and populates a model dropdown (for `anthropic`), so the user can pick a model rather than typing an id. The free-text model field stays the source of truth; the dropdown just copies into it.
-- On load it calls `GET /v1/provider/detected` and shows a hint when an ambient credential is available ("`ANTHROPIC_API_KEY` detected — leave the key blank to use it").
+The `limits` patch is partial — unmentioned caps are left alone — and every value is range-checked, so a zero cap answers 400 with the reason rather than storing a config that hands the model empty tool results.
 
 Pairing flow (first run):
 
 1. User installs extension and runs the daemon via `libre-cr start` (instructions in `08-distribution.md`).
 2. The user runs `libre-cr pair`, which issues a one-time code through the running daemon (`POST /v1/pair/issue`).
-3. Extension's options page accepts the pairing code (typed, or pre-filled from a pairing deep-link). On submit it hits `POST /v1/pair` with the code and its origin, and receives `{ token, extension_origin }`.
+3. The extension's settings page accepts the pairing code (typed, or pre-filled from a pairing deep-link). On submit it hits `POST /v1/pair` with the code and its origin, and receives `{ token, extension_origin }`.
 4. Daemon persists the extension's origin to `review.toml` (diagnostics only — CORS does not key on it). Subsequent requests are authenticated by the bearer token alone; the recorded origin is never enforced.
 
 ## Concurrency and Cancellation
@@ -802,7 +816,7 @@ Categories:
 | `unauthorized` | Bad/missing token | Re-pair prompt |
 | `origin_rejected` | reserved (origin checks removed; CORS is `*`) | — |
 | `code_daemon_unavailable` | Child crashed, restart pending | Show banner, allow retry |
-| `provider_unauthorized` | LLM key bad | Link to config UI |
+| `provider_unauthorized` | LLM key bad | Show the error; the settings page says whether a new key works |
 | `provider_rate_limited` | 429 | Show toast, retry after delay |
 | `provider_timeout` | 120 s elapsed | Allow retry |
 | `worktree_pending` | Worktree not ready yet | Spinner; auto-retry |

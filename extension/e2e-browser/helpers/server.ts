@@ -4,8 +4,8 @@
 // `BrowserContext.route()` to fulfill requests to `https://github.com/**`
 // with the fixture HTML/CSS that ship in `e2e-browser/fixtures/`. This is
 // the cleanest way to satisfy the extension manifest's
-// `matches: ["*://github.com/*/pull/*"]` content-script pattern without
-// touching the build.
+// `matches: ["*://github.com/*"]` content-script pattern without touching the
+// build.
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -15,19 +15,38 @@ import type { BrowserContext } from "@playwright/test";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = resolve(HERE, "../fixtures");
 
-export const FIXTURE_PR_URL = "https://github.com/foo/bar/pull/1";
+/** One page per GitHub layout we read. The two diff pages show the same files
+ *  and lines, so a test can run on both. */
+const PAGES = {
+  "/foo/bar/pulls": "pr-list.html",
+  "/foo/bar/pull/1/files": "classic.html",
+  "/foo/bar/pull/2/changes": "changes.html",
+  "/foo/bar/pull/3": "overview.html",
+  // Where the extension looks for the comments the Overview doesn't carry.
+  "/foo/bar/pull/3/changes": "changes.html",
+};
+const at = (path: keyof typeof PAGES) => `https://github.com${path}`;
+
+export const DIFF_PAGES = {
+  classic: at("/foo/bar/pull/1/files"),
+  changes: at("/foo/bar/pull/2/changes"),
+};
+export const OVERVIEW_URL = at("/foo/bar/pull/3");
+export const PR_LIST_URL = at("/foo/bar/pulls");
+/** For tests that need a PR page but don't care which layout. */
+export const FIXTURE_PR_URL = DIFF_PAGES.changes;
 
 /**
- * Install request interception so navigating to a `https://github.com/.../pull/...`
- * URL serves the fixture page, and `<link href="/__fixture__/pr-page.css">`
+ * Install request interception so navigating to one of the `PAGES`
+ * serves the fixture page, and `<link href="/__fixture__/page.css">`
  * loads the local stylesheet. Anything else under github.com 404s — tests
  * that need a real subresource should add their own routes.
  */
 export async function interceptGithub(context: BrowserContext): Promise<void> {
   await context.route("https://github.com/**", async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/__fixture__/pr-page.css") {
-      const body = readFileSync(resolve(FIXTURES, "pr-page.css"), "utf8");
+    if (url.pathname === "/__fixture__/page.css") {
+      const body = readFileSync(resolve(FIXTURES, "page.css"), "utf8");
       await route.fulfill({
         status: 200,
         headers: { "content-type": "text/css; charset=utf-8" },
@@ -35,8 +54,9 @@ export async function interceptGithub(context: BrowserContext): Promise<void> {
       });
       return;
     }
-    if (/^\/[^/]+\/[^/]+\/pull\/\d+\/?$/.test(url.pathname)) {
-      const body = readFileSync(resolve(FIXTURES, "pr-page.html"), "utf8");
+    const page = PAGES[url.pathname as keyof typeof PAGES];
+    if (page) {
+      const body = readFileSync(resolve(FIXTURES, page), "utf8");
       await route.fulfill({
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8" },

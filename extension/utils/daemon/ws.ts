@@ -1,10 +1,9 @@
-// Typed WebSocket session against `/v1/sessions/:id/ask`.
+// Typed WebSocket session against `/v1/sessions/:id/chat`.
 //
-// Single in-flight per `Session` instance. Auto-reconnect is out of scope —
-// disconnecting terminates the current turn.
+// One connection carries one message and its answer. Auto-reconnect is out of
+// scope — disconnecting ends the answer.
 
-import type { Selection } from "../selection";
-import type { AskInit, ClientFrame, ServerFrame } from "./frames";
+import type { ChatMessage, ClientFrame, MessageFrame, ServerFrame } from "./frames";
 import { parseServerFrame } from "./frames";
 
 export type ServerFrameType = ServerFrame["type"];
@@ -31,7 +30,7 @@ export interface SessionOptions {
   wsFactory?: (url: string) => WSLike;
 }
 
-export class AskSession {
+export class ChatSession {
   private socket: WSLike | null = null;
   private handlers = new Map<ServerFrameType, Set<AnyHandler>>();
   private onAnyHandlers = new Set<AnyHandler>();
@@ -39,6 +38,7 @@ export class AskSession {
   private opened = false;
   private inflight = false;
   private closed = false;
+  private stopRequested = false;
 
   constructor(
     private endpoint: string,
@@ -79,16 +79,18 @@ export class AskSession {
   }
 
   /**
-   * Open the WS and send the first `AskInit` frame. Resolves when the
-   * `done` frame arrives or rejects on error / unexpected close.
+   * Send a message and see its answer through. Resolves with the answer as
+   * the daemon stored it — complete, stopped or failed, see its `status` —
+   * and rejects when there is none: message refused, or connection lost.
    */
-  async open(init: AskInit): Promise<void> {
+  async send(message: Omit<MessageFrame, "type">): Promise<ChatMessage> {
     if (this.inflight) {
-      throw new Error("AskSession is already in flight");
+      throw new Error("ChatSession is already in flight");
     }
     this.inflight = true;
     this.closed = false;
     this.opened = false;
+    this.stopRequested = false;
     const url = this.buildUrl();
     let ws: WSLike;
     try {
@@ -106,28 +108,29 @@ export class AskSession {
     }
     this.socket = ws;
 
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<ChatMessage>((resolve, reject) => {
       let settled = false;
-      const settle = (err?: Error) => {
+      const settle = (outcome: ChatMessage | Error) => {
         // Clearing `inflight` here (in addition to `close()`) guarantees the
         // session is reusable even if the caller bypasses its `finally` —
         // e.g. an `error` event before `open`, or an unexpected throw.
         this.inflight = false;
         if (settled) return;
         settled = true;
-        if (err) reject(err);
-        else resolve();
+        if (outcome instanceof Error) reject(outcome);
+        else resolve(outcome);
       };
 
       ws.onopen = () => {
         this.opened = true;
         try {
-          ws.send(JSON.stringify(init satisfies AskInit));
+          this.post({ type: "message", ...message });
+          if (this.stopRequested) this.post({ type: "stop" });
         } catch (e) {
           settle(e instanceof Error ? e : new Error(String(e)));
         }
       };
-      let finished = false; // `done` or `error` frame seen
+      let finished = false; // `message_done` or `error` frame seen
       ws.onmessage = (ev: MessageEvent) => {
         const raw = typeof ev.data === "string" ? ev.data : String(ev.data);
         const frame = parseServerFrame(raw);
@@ -136,9 +139,9 @@ export class AskSession {
           return;
         }
         this.deliver(frame);
-        if (frame.type === "done") {
+        if (frame.type === "message_done") {
           finished = true;
-          settle();
+          settle(frame.message);
         } else if (frame.type === "error") {
           finished = true;
           settle(new Error(frame.message));
@@ -149,15 +152,15 @@ export class AskSession {
       };
       ws.onclose = (ev: CloseEvent) => {
         for (const h of this.closeHandlers) h(ev.reason);
-        // A close without `done` is a failure whether or not the socket had
-        // opened: a daemon dying mid-stream used to look like a finished turn
-        // with an empty answer.
+        // A close without `message_done` is a failure whether or not the socket had
+        // opened: a daemon dying mid-stream used to look like a finished
+        // answer with nothing in it.
         if (!finished) {
           settle(
             new Error(
               this.opened
                 ? "connection closed before the answer completed (daemon stopped?)"
-                : "websocket closed before init",
+                : "could not reach the daemon",
             ),
           );
         }
@@ -175,7 +178,7 @@ export class AskSession {
     // accepts the `?token=` fallback for the WS upgrade.
     const t = encodeURIComponent(this.token);
     const id = encodeURIComponent(this.sessionId);
-    return `${wsBase}/v1/sessions/${id}/ask?token=${t}`;
+    return `${wsBase}/v1/sessions/${id}/chat?token=${t}`;
   }
 
   /**
@@ -188,19 +191,28 @@ export class AskSession {
     error?: string,
     message?: string,
   ): void {
-    if (!this.socket || this.socket.readyState !== 1) {
-      // 1 === OPEN
-      return;
-    }
-    const frame: ClientFrame = {
+    this.post({
       type: "presentation_result",
       call_id,
       ok,
       ...(result !== undefined ? { result } : {}),
       ...(error !== undefined ? { error } : {}),
       ...(message !== undefined ? { message } : {}),
-    };
-    this.socket.send(JSON.stringify(frame));
+    });
+  }
+
+  /**
+   * End the answer here. The daemon keeps what it wrote so far and sends it
+   * back as the final message, so `send()` resolves as usual.
+   */
+  stop(): void {
+    this.stopRequested = true;
+    this.post({ type: "stop" });
+  }
+
+  private post(frame: ClientFrame): void {
+    // 1 === OPEN
+    if (this.socket?.readyState === 1) this.socket.send(JSON.stringify(frame));
   }
 
   /** Idempotent — safe to call multiple times. */

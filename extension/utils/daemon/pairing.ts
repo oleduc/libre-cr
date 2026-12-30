@@ -38,3 +38,26 @@ export function getExtensionOrigin(): string {
   if (loc?.origin && loc.origin.startsWith("moz-extension://")) return loc.origin;
   return loc?.origin ?? "";
 }
+
+/**
+ * Parse a pairing deep-link of the form
+ *   `#pair?endpoint=<url>&code=<code>[&auto=1]`
+ * Spec § First-Run Pairing (path B): a link that
+ * opens the settings page with pre-filled credentials; if `auto=1` the
+ * pairing flow runs without user interaction. Manual paste (path A) remains
+ * the fallback for offline / privacy-sensitive users.
+ */
+export function parsePairDeepLink(
+  hash: string,
+): { endpoint?: string; code?: string; auto: boolean } | null {
+  const trimmed = hash.replace(/^#/, "");
+  if (!trimmed.startsWith("pair")) return null;
+  const qIdx = trimmed.indexOf("?");
+  const qs = qIdx === -1 ? "" : trimmed.slice(qIdx + 1);
+  const params = new URLSearchParams(qs);
+  return {
+    endpoint: params.get("endpoint") ?? undefined,
+    code: params.get("code") ?? undefined,
+    auto: params.get("auto") === "1",
+  };
+}

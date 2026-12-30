@@ -1,36 +1,19 @@
 // review daemon
-//! WebSocket frame types exchanged on `/v1/sessions/:id/ask`.
+//! WebSocket frame types exchanged on `/v1/sessions/:id/chat`.
+//!
+//! One connection carries one exchange: the client sends a `message`, the
+//! daemon streams the answer and ends it with exactly one `message_done` (or
+//! an `error` when no answer could be started). The daemon holds the
+//! conversation, so the client never sends earlier messages back.
 //!
 //! Per `04-review-daemon.md` § HTTP / WebSocket API and
 //! `09-presentation-tools.md` § Protocol.
-//!
-//! Shared so future test clients in other crates can parse them too.
 
 use serde::{Deserialize, Serialize};
 
-use crate::selection::Selection;
+use crate::chat::{ChatMessage, MessagePart, ToolStatus};
 
-/// First frame from the client opening the WS.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AskInit {
-    pub question: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selection: Option<Selection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verb: Option<String>,
-    /// Per-session presentation override. When `true`, the daemon excludes
-    /// presentation tools from the turn's tool registration, so the model
-    /// can't emit `presentation_call` frames for this turn.
-    #[serde(default)]
-    pub mute_presentations: bool,
-    /// Turn ids whose tool results should be replayed at full fidelity for
-    /// this turn (the panel sends the turns the reviewer has expanded).
-    /// Ids that don't belong to the session are ignored.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub context_turn_ids: Vec<String>,
-}
-
-/// Usage tally returned at the end of a turn.
+/// Tokens one answer used.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UsageTally {
     #[serde(default)]
@@ -43,6 +26,12 @@ pub struct UsageTally {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerFrame {
+    /// The message was accepted and an answer is on its way. Carries the ids
+    /// both will have in the history.
+    MessageStart {
+        user_message_id: String,
+        message_id: String,
+    },
     TextDelta {
         text: String,
     },
@@ -53,32 +42,49 @@ pub enum ServerFrame {
     },
     ToolResult {
         call_id: String,
-        result_preview: serde_json::Value,
+        status: ToolStatus,
+        /// The head of the serialized result.
+        preview: String,
+        result_chars: u64,
         /// Original size in chars when the result handed to the model was
         /// truncated by the context caps; absent when it went through whole.
         /// The panel surfaces this so a shortened answer is never silent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         truncated_from: Option<u64>,
+        duration_ms: i64,
     },
     PresentationCall {
         call_id: String,
         tool: String,
         input: serde_json::Value,
     },
-    Done {
-        turn_id: String,
-        usage: UsageTally,
+    /// The answer as stored, whatever way it ended (`message.status`). It
+    /// replaces what the client put together from the deltas.
+    MessageDone {
+        message: ChatMessage,
     },
+    /// The message was refused, or the answer could not be stored.
     Error {
         message: String,
         recoverable: bool,
     },
 }
 
-/// Client → server frame (after the initial `AskInit`).
+/// Client → server frame. The first one must be `message`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientFrame {
+    Message {
+        /// One text part, and at most one context part.
+        parts: Vec<MessagePart>,
+        /// Id of a quick action (`GET /v1/verbs`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<String>,
+        /// When `true`, the daemon excludes presentation tools from this
+        /// answer, so the model can't emit `presentation_call` frames.
+        #[serde(default)]
+        mute_presentations: bool,
+    },
     PresentationResult {
         call_id: String,
         ok: bool,
@@ -89,6 +95,9 @@ pub enum ClientFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
     },
+    /// End the answer here. What was written so far is kept and comes back in
+    /// `message_done` with status `stopped`.
+    Stop,
 }
 
 #[cfg(test)]
@@ -106,30 +115,35 @@ mod tests {
     }
 
     #[test]
-    fn ask_init_round_trip() {
-        let a = AskInit {
-            question: "where?".into(),
-            selection: None,
-            verb: Some("find_callers".into()),
-            mute_presentations: false,
-            context_turn_ids: vec!["t_1".into()],
+    fn a_message_frame_carries_its_context() {
+        let f: ClientFrame = serde_json::from_value(serde_json::json!({
+            "type": "message",
+            "parts": [
+                {"type": "context", "selection": {"kind": "line", "file": "a.rs", "line": 3}},
+                {"type": "text", "text": "why?"},
+            ],
+        }))
+        .unwrap();
+        let ClientFrame::Message {
+            parts,
+            action,
+            mute_presentations,
+        } = f
+        else {
+            panic!("expected a message");
         };
-        let s = serde_json::to_string(&a).unwrap();
-        let b: AskInit = serde_json::from_str(&s).unwrap();
-        assert_eq!(b.question, "where?");
-        assert_eq!(b.verb.as_deref(), Some("find_callers"));
-        assert!(!b.mute_presentations);
+        assert_eq!(parts.len(), 2);
+        assert!(
+            matches!(&parts[0], MessagePart::Context { selection } if selection.file() == "a.rs")
+        );
+        assert_eq!(action, None);
+        assert!(!mute_presentations, "omitting the flag means not muted");
     }
 
     #[test]
-    fn ask_init_mute_presentations_defaults_false_and_parses_true() {
-        // Older clients omit the field entirely.
-        let b: AskInit = serde_json::from_str(r#"{"question":"q"}"#).unwrap();
-        assert!(!b.mute_presentations);
-        assert!(b.context_turn_ids.is_empty());
-        let b: AskInit =
-            serde_json::from_str(r#"{"question":"q","mute_presentations":true}"#).unwrap();
-        assert!(b.mute_presentations);
+    fn stop_is_a_bare_frame() {
+        let f: ClientFrame = serde_json::from_str(r#"{"type":"stop"}"#).unwrap();
+        assert!(matches!(f, ClientFrame::Stop));
     }
 
     #[test]
@@ -143,11 +157,9 @@ mod tests {
         };
         let s = serde_json::to_string(&f).unwrap();
         let b: ClientFrame = serde_json::from_str(&s).unwrap();
-        match b {
-            ClientFrame::PresentationResult { call_id, ok, .. } => {
-                assert_eq!(call_id, "p_1");
-                assert!(ok);
-            }
-        }
+        assert!(matches!(
+            b,
+            ClientFrame::PresentationResult { call_id, ok: true, .. } if call_id == "p_1"
+        ));
     }
 }

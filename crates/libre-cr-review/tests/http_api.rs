@@ -115,59 +115,6 @@ async fn pairing_redeems_once_via_http() {
 }
 
 #[tokio::test]
-async fn config_ui_serves_html() {
-    // C2: GET /config-ui returns a working HTML page (no auth required for
-    // the page itself; the POST it submits is authenticated).
-    let h = common::start_server_default().await;
-    let resp = reqwest::get(url(h.addr, "/config-ui")).await.unwrap();
-    assert!(resp.status().is_success());
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    assert!(ct.starts_with("text/html"), "content-type was {ct}");
-    let body = resp.text().await.unwrap();
-    assert!(body.contains("Libre CR"), "page body must mention Libre CR");
-    assert!(
-        body.contains("/v1/config"),
-        "page must reference the config API"
-    );
-    // Feature C: the page must expose the new "Fetch models" control and the
-    // detected-credentials wiring.
-    assert!(
-        body.contains("Fetch models"),
-        "page must offer the Fetch models button"
-    );
-    assert!(
-        body.contains("/v1/provider/models"),
-        "page must reference the provider models API"
-    );
-    assert!(
-        body.contains("/v1/provider/detected"),
-        "page must reference the detected credentials API"
-    );
-    // The context caps are edited here, not in the extension: the daemon
-    // enforces them and has to keep them without the extension installed.
-    assert!(
-        body.contains("Context limits"),
-        "page must offer the context-limit settings"
-    );
-    for cap in [
-        "max_tool_result_chars",
-        "max_turn_tool_chars",
-        "max_tool_turns",
-        "max_history_messages",
-        "replay_full_turns",
-        "replay_max_full_turns",
-        "replay_result_chars",
-        "replay_turn_chars",
-    ] {
-        assert!(body.contains(cap), "page must expose the {cap} input");
-    }
-}
-
-#[tokio::test]
 async fn provider_models_returns_mock_list_and_persists_nothing() {
     // POST /v1/provider/models against the default mock provider returns the
     // canned list, and must not mutate the stored config.
@@ -435,7 +382,7 @@ async fn pair_redeem_rate_limited_after_five_failures() {
 
 #[tokio::test]
 async fn config_limits_round_trip_and_reject_out_of_range() {
-    // The context caps are edited from the extension's options page, so the
+    // The context caps are edited from the extension's settings page, so the
     // wire path has to work: GET returns them, POST persists a partial patch,
     // and a nonsense value is refused rather than silently stored (a zero
     // char cap would hand the model empty tool results).
@@ -454,7 +401,7 @@ async fn config_limits_round_trip_and_reject_out_of_range() {
     // Exactly 0.2: a rounding artefact shows up in the config page's form.
     assert_eq!(before["provider"]["temperature"], 0.2);
     assert_eq!(before["limits"]["max_tool_result_chars"], 20_000);
-    assert_eq!(before["limits"]["replay_turn_chars"], 40_000);
+    assert_eq!(before["limits"]["max_history_chars"], 200_000);
 
     // A partial patch leaves the caps it does not mention alone.
     let resp = c
@@ -480,7 +427,7 @@ async fn config_limits_round_trip_and_reject_out_of_range() {
     assert_eq!(after["limits"]["max_tool_result_chars"], 50_000);
     assert_eq!(after["provider"]["temperature"], 0.7);
     assert_eq!(
-        after["limits"]["replay_turn_chars"], 40_000,
+        after["limits"]["max_history_chars"], 200_000,
         "an unmentioned cap must survive the patch"
     );
 
@@ -535,35 +482,6 @@ async fn provider_capabilities_are_declared_per_kind() {
     // Mock reaches no network at all.
     assert_eq!(caps["mock"]["endpoint"], false);
     assert!(caps.get("anthropic").is_some());
-
-    let page = c
-        .get(url(h.addr, "/config-ui"))
-        .bearer_auth(&h.token)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    for needle in [
-        "/v1/provider/capabilities",
-        // A step would make the browser refuse to submit values between steps.
-        r#"name="temperature" type="number" step="any""#,
-        "Not used by this provider, so not shown: ",
-        // Hidden, not greyed out — and [hidden] has to beat the grid's display.
-        "fields[key].hidden = !supported;",
-        "[hidden] { display: none !important; }",
-        // The model's output ceiling binds the field, and anything lower is
-        // the reviewer's call.
-        "leaves ~",
-        "maxTokensEl.setAttribute(\"max\", cap);",
-        // The suggestion comes from the daemon, not a constant in the page.
-        "maxTokensEl.value = d.max_tokens;",
-        // Model metadata must not outlive the provider that reported it.
-        "modelContext = {};",
-    ] {
-        assert!(page.contains(needle), "config UI must use {needle}");
-    }
 }
 
 /// An answer's presentation calls come back with the session, so the panel can
@@ -630,20 +548,33 @@ async fn session_turns_carry_the_presentation_calls_they_made() {
         .json()
         .await
         .unwrap();
-    let turn = detail["turns"]
+    let answer = detail["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["turn_id"] == "t_p1")
+        .find(|m| m["id"] == "t_p1")
         .unwrap();
-    let calls = turn["presentation"].as_array().unwrap();
-    assert_eq!(calls.len(), 2, "only the successful presentation calls");
-    assert_eq!(calls[0]["tool"], "highlight_lines");
-    assert_eq!(calls[0]["input"]["file"], "a.rs");
+    let calls: Vec<_> = answer["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["type"] == "tool")
+        .collect();
+    let names: Vec<_> = calls.iter().map(|c| c["name"].as_str().unwrap()).collect();
     assert_eq!(
-        calls[1]["tool"], "scroll_to",
-        "in the order they were applied"
+        names,
+        [
+            "get_pr_diff",
+            "highlight_lines",
+            "highlight_lines",
+            "scroll_to"
+        ],
+        "in the order they ran"
     );
+    assert_eq!(calls[1]["input"]["file"], "a.rs");
+    // The panel must be able to tell which calls painted something.
+    assert_eq!(calls[1]["status"], "ok");
+    assert_eq!(calls[2]["status"], "error");
 }
 
 /// Caps can be sized from a model's context window — computed by the daemon,
@@ -719,27 +650,10 @@ async fn limits_can_be_derived_from_a_context_window_without_being_stored() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 400);
-
-    let page = c
-        .get(url(h.addr, "/config-ui"))
-        .bearer_auth(&h.token)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    for needle in [
-        "Size these to the model",
-        "window.confirm(",
-        "/v1/limits/derive",
-    ] {
-        assert!(page.contains(needle), "config UI must offer {needle}");
-    }
 }
 
 /// Signed out, the subscription provider says so instead of reaching the
-/// network, and the config page offers the sign-in
+/// network
 /// (`specs/04-review-daemon.md` § ChatGPT subscription provider).
 ///
 /// The token file is pointed at a temp path on purpose: with the default the
@@ -767,26 +681,6 @@ async fn chatgpt_provider_reports_signed_out_and_offers_sign_in() {
     );
 
     // The config page offers the kind and the sign-in control.
-    let page = c
-        .get(url(h.addr, "/config-ui"))
-        .bearer_auth(&h.token)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    for needle in [
-        "chatgpt (Plus/Pro subscription)",
-        "Sign in with ChatGPT",
-        "/v1/provider/chatgpt/status",
-        // Switching provider must clear the previous one's endpoint: a
-        // leftover OpenRouter URL sent a ChatGPT sign-in to the wrong server.
-        "kindEl.addEventListener(\"change\"",
-        "endpointEl.value = \"\";",
-    ] {
-        assert!(page.contains(needle), "config UI must offer {needle}");
-    }
 
     // Status is readable and token-guarded.
     let resp = c
@@ -812,4 +706,182 @@ async fn chatgpt_provider_reports_signed_out_and_offers_sign_in() {
         cfg["provider"].get("chatgpt_token_file").is_none(),
         "the token path is not part of the HTTP config surface"
     );
+}
+
+/// A code daemon that knows every repository and prepares any ref at once.
+struct PreparingDaemon;
+
+#[async_trait::async_trait]
+impl libre_cr_review::tools::code_daemon::CodeDaemonClient for PreparingDaemon {
+    async fn list_tools(
+        &self,
+    ) -> libre_cr_review::error::Result<Vec<libre_cr_review::provider::ToolSchema>> {
+        Ok(vec![])
+    }
+    async fn call(
+        &self,
+        _name: &str,
+        input: serde_json::Value,
+    ) -> libre_cr_review::error::Result<serde_json::Value> {
+        Ok(json!({
+            "ok": true,
+            "repo_id": "github.com/a/b",
+            "worktree_path": "/wt",
+            "head_sha": input["expected_sha"],
+        }))
+    }
+}
+
+/// A checkout on the right commit can still have a base branch as old as the
+/// clone, so the first open of each daemon run prepares it again.
+#[tokio::test]
+async fn a_checkout_from_an_earlier_run_is_prepared_once_more() {
+    let h = common::start_server_with_code_daemon(std::sync::Arc::new(PreparingDaemon)).await;
+    let pr_url = "https://github.com/a/b/pull/7";
+    let pr_data = json!({"owner": "a", "repo": "b", "head_sha": "abc"});
+    let sess = h
+        .store
+        .upsert_session(pr_url, pr_data.clone())
+        .await
+        .unwrap();
+    let id = sess.session_id;
+    let set = h
+        .store
+        .set_worktree(&id, Some("github.com/a/b"), Some("/wt"));
+    set.await.unwrap();
+    h.store.set_worktree_sha(&id, Some("abc")).await.unwrap();
+
+    let c = reqwest::Client::new();
+    let open = || async {
+        let body = json!({"pr_url": pr_url, "pr_data": pr_data});
+        let req = c.post(url(h.addr, "/v1/sessions")).bearer_auth(&h.token);
+        let resp = req.json(&body).send().await.unwrap();
+        resp.json::<serde_json::Value>().await.unwrap()
+    };
+    let first = open().await;
+    assert_eq!(first["worktree_ready"], false);
+    assert_eq!(first["pending_action"], "worktree_checking");
+
+    for _ in 0..100 {
+        let req = c.get(url(h.addr, &format!("/v1/sessions/{id}")));
+        let resp = req.bearer_auth(&h.token).send().await.unwrap();
+        let session: serde_json::Value = resp.json().await.unwrap();
+        if session["worktree_ready"] == true {
+            let second = open().await;
+            assert_eq!(second["worktree_ready"], true);
+            assert_eq!(second["pending_action"], serde_json::Value::Null);
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the checkout never became ready");
+}
+
+/// What the extension's settings page edits besides the provider and the
+/// limits: the instructions, and whether a key is saved (never the key).
+#[tokio::test]
+async fn config_takes_instructions_and_says_whether_a_key_is_saved() {
+    let h = common::start_server_default().await;
+    let c = reqwest::Client::new();
+    let post = |body: serde_json::Value| {
+        let req = c.post(url(h.addr, "/v1/config")).bearer_auth(&h.token);
+        async move { req.json(&body).send().await.unwrap().status() }
+    };
+    let get = || async {
+        let req = c.get(url(h.addr, "/v1/config")).bearer_auth(&h.token);
+        req.send().await.unwrap().text().await.unwrap()
+    };
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+
+    assert_eq!(json(&get().await)["provider"]["has_api_key"], false);
+    let body = json!({
+        "provider": {"api_key": "sk-secret"},
+        "global_instructions": {"text": "We use tabs."},
+    });
+    assert_eq!(post(body).await, 200);
+    let raw = get().await;
+    assert!(!raw.contains("sk-secret"));
+    assert_eq!(json(&raw)["provider"]["has_api_key"], true);
+    assert_eq!(json(&raw)["global_instructions"]["text"], "We use tabs.");
+
+    // Left alone when not mentioned, and cleared by an empty text.
+    assert_eq!(post(json!({"limits": {}})).await, 200);
+    let kept = json(&get().await);
+    assert_eq!(kept["global_instructions"]["text"], "We use tabs.");
+    let too_long = json!({"global_instructions": {"text": "x".repeat(20_001)}});
+    assert_eq!(post(too_long).await, 400);
+    let clear = json!({"global_instructions": {"text": ""}, "provider": {"api_key": ""}});
+    assert_eq!(post(clear).await, 200);
+    let cleared = json(&get().await);
+    assert_eq!(cleared["global_instructions"]["text"], "");
+    assert_eq!(cleared["provider"]["has_api_key"], false);
+}
+
+#[tokio::test]
+async fn clearing_a_conversation_keeps_its_notes_and_other_sessions() {
+    use libre_cr_review::storage::{Severity, ToolTrace, Turn, TurnKind, TurnStatus};
+    let h = common::start_server_default().await;
+    let mut sids = Vec::new();
+    for n in [1, 2] {
+        let pr = format!("https://github.com/a/b/pull/{n}");
+        let sess = h.store.upsert_session(&pr, json!({})).await.unwrap();
+        let sid = sess.session_id;
+        let turn = Turn {
+            turn_id: format!("t_{n}"),
+            session_id: sid.clone(),
+            ordinal: 1,
+            kind: TurnKind::Question,
+            status: TurnStatus::Ok,
+            verb: None,
+            question: Some("why pineapple?".into()),
+            selection: None,
+            answer: Some("because".into()),
+            user_content: None,
+            severity: None,
+            usage_in: 0,
+            usage_out: 0,
+            created_at: 0,
+            source_turn_id: None,
+            error: None,
+        };
+        let trace = ToolTrace {
+            trace_id: format!("tr_{n}"),
+            turn_id: turn.turn_id.clone(),
+            ordinal: 0,
+            tool_name: "read_file".into(),
+            input_json: json!({}),
+            output_json: json!({}),
+            duration_ms: 1,
+            ok: true,
+            round: 0,
+            answer_offset: 0,
+            truncated_from: None,
+        };
+        h.store.insert_turn(&turn, &[trace]).await.unwrap();
+        h.store
+            .create_note_with_source(&sid, "keep me", Severity::Info, None, Some(&turn.turn_id))
+            .await
+            .unwrap();
+        sids.push(sid);
+    }
+    let c = reqwest::Client::new();
+    let clear = |sid: String| {
+        c.delete(url(h.addr, &format!("/v1/sessions/{sid}/messages")))
+            .bearer_auth(&h.token)
+            .send()
+    };
+    assert_eq!(clear("nope".into()).await.unwrap().status(), 404);
+    assert_eq!(clear(sids[0].clone()).await.unwrap().status(), 204);
+
+    let left = h.store.list_turns(&sids[0]).await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].user_content.as_deref(), Some("keep me"));
+    assert_eq!(left[0].source_turn_id, None);
+    assert_eq!(h.store.list_turns(&sids[1]).await.unwrap().len(), 2);
+    // Search finds only the other PR's question, and both notes.
+    let hits = h.store.search_global("pineapple", 5).await.unwrap();
+    assert_eq!(hits.iter().map(|h| &h.0).collect::<Vec<_>>(), [&sids[1]]);
+    assert_eq!(h.store.search_global("keep", 5).await.unwrap().len(), 2);
+    // Clearing what is already empty is fine.
+    assert_eq!(clear(sids[0].clone()).await.unwrap().status(), 204);
 }

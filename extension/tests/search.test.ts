@@ -11,7 +11,7 @@ describe("DaemonClient.search", () => {
             {
               session_id: "s1",
               pr_url: "https://github.com/x/y/pull/1",
-              turn_id: "t1",
+              message_id: "t1",
               snippet: "[bcrypt] cost",
               score: 1.2,
             },

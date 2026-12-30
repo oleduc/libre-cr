@@ -27,10 +27,9 @@ Two paths:
 
 ### 1. Explicit user note
 
-The Q&A panel's input box has two buttons: "Add note" and "Ask ▶".
+The panel's message box has two buttons: "Add note" and send.
 
-- **Ask ▶** does what it says.
-- **Add note** posts the input as a note. No LLM call.
+**Add note** posts the text as a note. No LLM call.
 
 A note can have an attached selection (the user's current selection at the time) and a severity.
 
@@ -52,7 +51,7 @@ A note can have an attached selection (the user's current selection at the time)
                        [Cancel] [Add ▶]
 ```
 
-Notes are visually distinct in the conversation timeline (no thinking trace, gray-and-yellow border, severity icon).
+Notes are visually distinct in the conversation timeline (a bordered card, severity icon and name).
 
 ### 2. Agent-flagged note via `add_note` tool
 
@@ -62,54 +61,25 @@ Phase B does not include a verb that auto-flags issues, but the mechanism is the
 
 ## Editing Notes
 
-Notes are editable. Q&A turns are not.
+Notes are editable. Messages are not.
 
 - Click a note → edit-in-place input.
 - PATCH `/v1/sessions/:id/notes/:note_id` updates `user_content` / `severity`.
 - DELETE removes the note from history (export will not include it).
 
-Q&A turns are immutable history. If a reviewer disagrees with an answer, they can ask a follow-up; they cannot retroactively edit the original turn. This keeps the conversation log honest.
+Messages are immutable history. If a reviewer disagrees with an answer, they can ask a follow-up; they cannot retroactively edit the original. This keeps the conversation log honest.
 
-## Pinning A Turn As A Note
+## Saving An Answer As A Note
 
-Sometimes a Q&A answer itself is something the reviewer wants to surface in the final review. The conversation panel has a "Save as note" action on every assistant turn:
-
-```
-Q: Where is bcryptHash used outside tests?
-A: 1 reference: src/auth/legacy.ts:88. The path is guarded by
-   IS_LEGACY_USERS=true which is set only on a deprecated worker job.
-   [Save as note ▼]
-```
+Sometimes an answer itself is something the reviewer wants to surface in the final review. Every answer has a "Save as note" action.
 
 Clicking "Save as note":
 
 1. Prompts for a severity (defaults to `info`).
 2. Optionally edit the text.
-3. POSTs `/v1/sessions/:id/notes` with the (edited) content and a back-reference to the source turn id.
+3. POSTs `/v1/sessions/:id/notes` with the (edited) content and a back-reference to the answer (`source_message_id`).
 
-This creates a new note turn. The original Q&A turn is unchanged. Severity attaches to the note, not the answer.
-
-## Conversation View (Recap from extension spec)
-
-```
-┌──────────────────────────────────────────────────┐
-│ PR #123 — Conversation                            │
-├──────────────────────────────────────────────────┤
-│ [Find callers] Q: bcryptHash usage?               │
-│                A: 4 prod, 2 test references…      │
-│                [▾ thinking · save as note · ⋯]    │
-├──────────────────────────────────────────────────┤
-│ Note  ⚠ Warning  src/auth/legacy.ts:88           │
-│      Legacy path still calls md5. Verify          │
-│      IS_LEGACY_USERS is removed before merge.     │
-│      [Edit · Delete]                              │
-├──────────────────────────────────────────────────┤
-│ Q: any other md5 usages anywhere?                 │
-│ A: One in vendor/legacy-shim.ts. …                │
-└──────────────────────────────────────────────────┘
-```
-
-Notes get distinctive styling (severity icon, persistent header). Q&A turns get a thinking-trace toggle and a "save as note" action.
+This creates a new note. The answer is unchanged. Severity attaches to the note, not the answer.
 
 ## Export
 
@@ -154,12 +124,12 @@ Group order: Critical → Warning → Suggestion → Info. Within each group, no
 ```
 
 The verbose format does **not** nest an investigation under each note. Notes are
-grouped by severity first; every Q&A turn then follows in one trailing
+grouped by severity first; every message then follows in one trailing
 `## Investigation context` section, each as `### Q:` / answer, with the tool
 calls in a `<details><summary>tools</summary>` block. Notes and investigations
 are never interleaved.
 
-The reviewer picks the format in the export modal:
+The reviewer picks the format in the export window:
 
 ```
 Export review draft
@@ -204,10 +174,11 @@ A future v2.x can add OAuth-backed posting that uses this structure directly.
 
 - Sessions persist indefinitely by default. They cost ~KB per session in SQLite; no urgency to delete.
 - A configurable idle eviction cleans sessions with `last_active_at` older than `session_idle_evict_days` (default 90). User can change in config.
-- Conversation turns are evicted with their session — never independently.
+- Conversation turns are evicted with their session — never one by one. The reviewer can clear all of them (**⋮ → Clear conversation…**, after a confirmation) to start over.
+- Clearing keeps the notes: they are what the review is for, and the export is made of them.
 - Notes are evicted with their session. The export draft is the artifact meant to live in GitHub.
 
-The popup's "recent sessions" list shows up to 50, regardless of age.
+The popup's "recent sessions" list shows the six latest, regardless of age.
 
 ## Reopening A Past Session
 
@@ -229,7 +200,7 @@ The conversation FTS index supports:
 ```
 GET /v1/search?q=<query>&limit=20
 → { "results": [
-      { session_id, pr_url, turn_id, snippet, score },
+      { session_id, pr_url, message_id, snippet, score },
       …
   ] }
 ```
@@ -252,4 +223,4 @@ Notes can contain anything the reviewer typed. Some notes will quote PR code. No
 - The reviewer triggers export and pastes into GitHub.
 - The reviewer asks a follow-up question; the daemon may include past notes as context, and the configured LLM provider then sees them in the prompt.
 
-The second point is worth flagging in the daemon's config UI: "Notes you save are visible to the LLM in subsequent questions about the same PR." Reviewers who type sensitive context into notes should know.
+The second point is worth flagging in the settings page: "Notes you save are visible to the LLM in subsequent questions about the same PR." Reviewers who type sensitive context into notes should know.

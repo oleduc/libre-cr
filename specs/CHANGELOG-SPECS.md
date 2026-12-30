@@ -443,6 +443,59 @@ build first: one read-back, run by hand against a real finished review, before
 any schema or UI exists — because if that output is not worth reading, the rest
 is cheaply abandoned.
 
+## 2026-12-29 — the API became a chat API (protocol 2)
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `04` § Conversation | `WS …/ask`: a question in, `done { turn_id }` out; history as question/answer turns | `WS …/chat`: messages made of parts, one shape for the live answer and for the history; a `stop` frame | Changed |
+| `10` § Conversation context | Three tiers of replay, as text; expanded turns ride along (`context_turn_ids`); selections and stopped answers not replayed | The whole conversation as native messages, selections and stopped answers included, bounded by one cap | Changed |
+| `04`, `10` § limits | `max_history_messages` and four `replay_*` caps | `max_history_chars`. The old keys in a `review.toml` are ignored | Changed |
+| `02`, `05` § Protocol-version check | A mismatch logs a warning and never blocks | The panel says which side to update and stops | Changed |
+
+The expanded-turns gesture went because its reason did: it chose which old
+evidence the model could still see, and now it sees all that fits.
+
+## 2026-12-29 — the panel became a chat
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `05` § Tech Stack | Hand-written CSS, no framework | shadcn/ui and Tailwind in the shadow root | Changed |
+| `05` § Tech Stack | One content script with everything in it, on every GitHub page | A small one that loads the panel on PR pages | Changed |
+| `05` § The Panel | Q and A blocks that collapse, a thinking trace, a footer | Chat messages, a live status that folds into "Used N tools", an effects bar, a menu | Changed |
+| `05` § Diff Interaction Layer | "Show on diff" not built | Built | Corrected |
+| `05` § Error Surfaces | No retry button | "Try again" when setup fails | Changed |
+
+"No Tailwind" was right for a few hundred lines of CSS. Menus, dialogs, focus
+handling and dark mode are what a component library is for.
+
+## 2026-12-29 — stale base branches, and no notice for shortened results
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `03` § Worktree management | A matching `expected_sha` skips all fetching | It still refreshes the branches, once per repository per run | Changed |
+| `04` § Worktree freshness | A checkout on the page's commit is ready | Ready once this daemon run has prepared it; `worktree_checking` until then | Changed |
+| `05`, `10` § Reporting what was cut | A notice under the answer and a mark on the call | The mark on the call | Changed |
+
+## 2026-12-29 — one settings page
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `02`, `04`, `08` § Configuration UI | The daemon serves `/config-ui`, opened by `libre-cr config`; the extension doesn't edit daemon config | The extension's settings page edits it; the daemon's page and the command are gone | Changed |
+| `04` § Config | `POST /v1/config` takes `provider` and `limits` | Also `global_instructions`; `GET` says whether a key is stored | Changed |
+| `05` § Settings Page | Pairing, theme, diagnostics | Everything, in the panel's look | Changed |
+| `05` § The Panel, `06` | Verbs are buttons | Verbs are in an Actions menu | Changed |
+| `05` § State | `ui.protocol_mismatch`, `ui.last_daemon_*` for diagnostics | Gone: the page looks at the daemon when it opens. The last two were never written | Changed |
+
+The old spec kept daemon settings out of the extension so that each setting had
+one home. They still do, in the daemon. What changed is that the reviewer no
+longer has to know that to find them.
+
+## 2026-12-29 — clearing a conversation
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `04` § Sessions, `07` § Conversation Lifetime | A conversation only goes with its session | `DELETE /v1/sessions/:id/messages`, and a menu item that asks first. Notes stay | Added |
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

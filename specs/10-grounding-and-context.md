@@ -36,17 +36,17 @@ produced a wrong answer in the field.
    was in the transcript, later turns kept repeating it.)
 3. **Cite only what is currently visible.** Every identifier and `file:line`
    stated must appear verbatim in a tool result the model can see *in this
-   request*. Tool output from older turns is not visible (see
-   [Conversation context](#conversation-context)); anything first seen there
-   must be re-read before it is cited.
+   request*. Earlier tool output is still there until room runs short (see
+   [Conversation context](#conversation-context)); anything whose result has
+   been shortened or left out must be re-read before it is cited.
 4. **Walkthroughs highlight what they describe.** When asked to walk through,
    point out or show part of a PR, each described part is highlighted with its
    own `label` and `detail` — see `09-presentation-tools.md`.
 
 Rule 3 is the one that fails silently: the model has no way to distinguish
 "I read this" from "I read a summary of this five turns ago" unless the
-context makes the difference explicit. The replay stubs below exist to make it
-explicit.
+context makes the difference explicit. The markers left where history was cut (below)
+exist to make it explicit.
 
 ## Evidence on the wire
 
@@ -124,53 +124,41 @@ the diff."
 
 ## Conversation context
 
-A follow-up question is the common case, and the model needs the evidence its
-previous answer rested on. But tool output is the largest thing in a session by
-orders of magnitude, so replaying all of it is what caused the second field
-failure. The policy is therefore graduated.
+A follow-up is the common case, and the model needs the evidence its previous
+answer rested on. So it gets the conversation itself: every earlier message, in
+order, in the form it had.
 
-For every prior turn that succeeded, in order:
+- **A user message goes with its context.** "What is this for?" means nothing
+  without the lines it was asked about. The selection is stored with the message
+  and replayed with it.
+- **Tool calls are replayed as tool calls.** An earlier answer goes back as the
+  messages it was made of — text, calls, results, text — not as prose with
+  results pasted under it, which the model could take for something it had said.
+- **A replayed result is the one the model saw.** Results go through the same
+  caps as they did live, so nothing appears in the history that the answer was
+  not based on.
+- **Stopped and failed answers count.** They are replayed with what they had,
+  and end in a line saying how they ended (`[The reviewer stopped this answer
+  here.]`). "Go on" then has something to go on from.
+- **Notes stay out.** They are the reviewer's own.
 
-| Tier | What is replayed | When |
-|---|---|---|
-| Prose | The question and the answer text | Always, for every prior turn within `max_history_messages` |
-| Full fidelity | Prose **plus** every tool result verbatim, capped | The most recent `replay_full_turns` turns, plus any turn the reviewer has left expanded |
-| Stub | Prose **plus** one line naming the tools used | Every older turn |
+### Making room
 
-The stub is load-bearing, not decoration:
+All of this is bounded by `max_history_chars`. When the conversation is longer:
 
-```text
-[Tools used this turn: read_file src/x.py, grep single_use_store — outputs no
-longer in context; re-read before citing specifics.]
-```
+1. Tool results are shortened to their first 500 characters, from the oldest
+   on, until it fits. Each says so, and that the tool can be called again.
+2. Only if that is not enough are whole exchanges left out, from the oldest on.
+   The first message that remains says so. The newest exchange always stays.
 
-Without it the model cannot tell a turn whose evidence it still holds from one
-whose evidence is gone, and grounding rule 3 becomes unenforceable from the
-model's side.
+Tool output is the largest thing in a session by orders of magnitude, so step 1
+is nearly always enough and what was said is kept. The markers are load-bearing:
+without them the model cannot tell evidence it still holds from evidence that is
+gone, and grounding rule 3 becomes unenforceable from the model's side.
 
-**Budgeting is by messages, not turns.** `max_history_messages` counts
-provider messages, and an ordinary turn contributes two (the question and the
-answer). A limit of 30 therefore replays about 14 turns, not 30 — an earlier
-implementation counted turns and could send 58 messages against a limit of 30.
-
-### Expanded turns ride along
-
-The panel collapses older exchanges when a new question is asked, so a turn the
-reviewer has *deliberately left expanded* is a statement of interest. `AskInit`
-carries their daemon ids:
-
-```jsonc
-{ "question": "…", "context_turn_ids": ["t_9fa3…", "t_1b77…"] }
-```
-
-Those turns replay at full fidelity in addition to the recency floor, capped at
-`replay_max_full_turns` with the oldest demoted to stubs first. Ids are matched
-only against the session's own turns, so an id from another session is inert.
-Restored turns carry their daemon id from history; live turns learn theirs from
-the `done` frame.
-
-This is why the gesture is worth honouring: re-expanding an old exchange before
-asking about it is what a reviewer does anyway, so the intent signal is free.
+Before protocol 2 the history was text only: the last two answers had their
+results pasted under them, plus any the reviewer had left expanded in the panel,
+and selections were not replayed at all.
 
 ## The context budget
 
@@ -191,20 +179,17 @@ So a single tool result could occupy well over half the window, the agent loop
 re-sends the whole message array on every round, and the replay floor rises as
 the conversation grows. Nothing bounded any of it.
 
-Six caps bound it now. All are configured in `[limits]` and edited in the
+Three caps bound it now. All are configured in `[limits]` and edited in the
 daemon's own configuration UI (see `04-review-daemon.md` § Configuration UI):
 
 | Cap | Default | Bounds |
 |---|---|---|
 | `max_tool_result_chars` | 20,000 | One live tool result |
 | `max_turn_tool_chars` | 120,000 | All live tool output for one turn, across every round |
-| `replay_full_turns` | 2 | Recent turns replayed with their evidence |
-| `replay_max_full_turns` | 5 | Full-fidelity turns per ask, expanded ones included |
-| `replay_result_chars` | 20,000 | One replayed tool result |
-| `replay_turn_chars` | 40,000 | All replayed tool output for one turn |
+| `max_history_chars` | 200,000 | The earlier conversation sent with a new message |
 
-`max_tool_turns` and `max_history_messages` bound the same request from the
-other two directions and are configured alongside them.
+`max_tool_turns` bounds the same request from the other direction and is
+configured alongside them.
 
 The per-turn budget is not redundant with the per-result cap: the per-result
 cap alone still permits `max_tool_turns` × that cap of tool output in a single
@@ -239,23 +224,24 @@ a log line this time (see below).
 
 ## Reporting what was cut
 
-A shortened answer that looks complete is worse than a visible gap, so
-truncation is reported on both sides.
+Truncation is reported on both sides.
 
 **To the model:** the note inside the truncated result, above.
 
 **To the reviewer:** the `tool_result` frame carries the original size:
 
 ```jsonc
-{ "type": "tool_result", "call_id": "c1", "result_preview": { … },
+{ "type": "tool_result", "call_id": "c1", "preview": "{ …", "result_chars": 589499,
   "truncated_from": 589499 }
 ```
 
-Absent when nothing was cut. The panel renders two things from it — a
-per-trace marker in the thinking trace (`get_pr_diff ⚠ truncated from 589,499
-chars`, so it is clear *which* call was shortened) and a per-turn notice under
-the answer naming the count, the largest original size, and where to raise the
-caps.
+Absent when nothing was cut. The panel marks the call it belongs to, with
+"truncated from 589,499 chars" beside its result.
+
+It used to put a notice under the answer too. That came up in ordinary answers
+where the model had gone on to read the parts it needed, and it advised raising
+the caps, which is rarely the fix. A warning on answers that are fine teaches
+the reviewer to ignore it.
 
 **A failed turn leaves evidence.** When a turn fails for any reason it is
 logged at error level with the session id, and persisted as a turn with status
@@ -269,10 +255,8 @@ published context window, which is not a diagnosis path anyone should repeat.
 |---|---|
 | One tool result over `max_tool_result_chars` | Truncated with a narrowing note; turn completes |
 | Turn's whole tool budget spent | Every further result cut to the 2,000-char floor with a budget note; turn completes |
-| Replayed turn over its replay caps | Truncated with `re-read to cite the rest`; older turns already stubbed |
-| More expanded turns than `replay_max_full_turns` | Oldest demoted to stubs; newest keep their evidence |
-| `context_turn_ids` naming a foreign turn | Ignored — ids are matched against the session's own turns |
-| Request still over the model's window | Provider error; error frame to the panel, error log line, `error` turn row |
+| Conversation over `max_history_chars` | Oldest tool results shortened, then oldest exchanges left out; both say so |
+| Request still over the model's window | Provider error; the answer ends with status `error`, plus an error log line and an `error` turn row |
 | Cap set out of range via the API | `400` with the reason; stored config unchanged |
 
 ## What this does not do
@@ -301,6 +285,5 @@ is recorded in `CHANGELOG-TESTING.md` under the entries named below.
 | Three-dot PR diff | "`get_pr_diff` reported changes that aren't in the PR" |
 | Fresh results outrank history | "The phantom CDK rollback came back — from history" |
 | Worktree tools hidden | "The model went repo-hunting and called `clone_repo` itself" |
-| History replay tiers | "History replay carries recent tool results" |
-| Expanded turns as context | "Expanded turns ride along as context" |
+| Earlier evidence is replayed | "History replay carries recent tool results" (its tiers have since been replaced) |
 | Caps, truncation, reporting | "A long conversation outgrew the model's context, and the failure left no trace" |

@@ -12,23 +12,31 @@ libre-cr logs -f   # live-tail the review daemon, code daemon, and supervisor lo
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Popup says "unreachable"; panel banner "Daemon offline" | Daemon not running | `libre-cr start` (it runs in the foreground — keep its terminal open, or wrap it in your own service manager) |
-| Same, but `libre-cr status` says running | Port changed since pairing — the default config uses an OS-assigned port per start | Re-pair (`libre-cr pair` + options page) with the new endpoint from `~/.config/libre-cr/endpoint`, or set a fixed `server.port` in `review.toml` ([Configuration](configuration.md#server)) |
+| Popup says "Not connected"; panel says "The daemon does not answer" | Daemon not running | `libre-cr start` (it runs in the foreground — keep its terminal open, or wrap it in your own service manager) |
+| Same, but `libre-cr status` says running | Port changed since pairing — the default config uses an OS-assigned port per start | Re-pair (`libre-cr pair`, then *Unpair* and *Pair* in the settings) with the new endpoint from `~/.config/libre-cr/endpoint`, or set a fixed `server.port` in `review.toml` ([Configuration](configuration.md#server)) |
 | `status` shows "stale PID" | Daemon crashed or machine rebooted | `libre-cr start` clears the stale PID file and relaunches |
 | `start` exits with "crashed N times within 60s" | Review daemon failing at boot (bad config, port conflict) | `libre-cr logs` — look at the last lines of `libre-cr-review.log` |
+
+## Extension and daemon don't match
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| The panel or the settings say to update the daemon or the extension | They come from different versions and don't speak the same protocol | Update that one: see [Updating](installation.md#updating). Nothing was changed in your session |
+| One new feature fails (clearing a conversation says "HTTP 404"), the rest works | The extension is newer than the daemon that runs | Rebuild, then `libre-cr restart` |
+| The CR button does nothing after an update | The page still has the old extension | Refresh the page |
 
 ## Pairing fails
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | `libre-cr pair`: "no daemon endpoint … Run `libre-cr start` first" | Daemon isn't running — codes are minted by the live daemon | Start it, then pair |
-| Options page: unauthorized / invalid code | Code expired (~5 min TTL) or already used (single-use) | Run `libre-cr pair` again for a fresh code |
-| Options page: rate limited (HTTP 429) | Too many failed redeem attempts from your machine | Wait ~60 seconds, mint a fresh code, retry |
-| Pair succeeds but requests still fail with CORS errors | Extension was reloaded with a new extension ID (unpacked loads can change IDs) | Re-pair — pairing re-learns and persists the extension origin automatically |
+| "That code is wrong, already used or expired" | Codes last 15 minutes and work once | Run `libre-cr pair` again for a fresh code |
+| "Too many wrong codes" (HTTP 429) | Too many failed redeem attempts from your machine | Wait ~60 seconds, mint a fresh code, retry |
+| Paired before, but the extension says it isn't | It was loaded again from another folder, so the browser gave it a new ID and empty storage | Pair again |
 
 ## Worktree pending forever
 
-The panel sits on "Preparing repo…" or errors out. The code daemon prepares worktrees by running `git fetch` in **your local clone**, using your normal git credentials.
+The panel sits on "Preparing the repo…" or shows an error with a **Try again** button. The code daemon prepares worktrees by running `git fetch` in **your local clone**, using your normal git credentials.
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -39,11 +47,12 @@ The panel sits on "Preparing repo…" or errors out. The code daemon prepares wo
 
 ## Provider errors
 
-Errors during a turn appear inline in the Q&A turn with a Retry button.
+Errors appear in the conversation, in place of the answer. Fix the cause and send the message again.
 
 | Error | Cause | Fix |
 |---|---|---|
-| 401 / authentication | Wrong or missing API key | Re-enter the key in the config UI (`libre-cr config`). Keys are stored encrypted; you can't fix them by editing `review.toml` by hand |
+| 401 / authentication (ChatGPT) | The sign-in expired or was revoked | *Sign in again*, in the settings under *Model* |
+| 401 / authentication | Wrong or missing API key | Re-enter the key in the settings; **Check** tells whether the provider takes it. Keys are stored encrypted; you can't fix them by editing `review.toml` by hand |
 | 404 / model not found | Model name typo, or the configured `endpoint` doesn't serve that model | Check `provider.model` and `provider.endpoint` |
 | 429 / rate limited | Provider-side quota | Wait, or switch model/provider |
 | Timeouts / connection refused | Endpoint unreachable — wrong Ollama URL, VPN/proxy in the way | `curl` the endpoint yourself; Libre CR does no proxy auto-configuration |
@@ -52,11 +61,11 @@ Errors during a turn appear inline in the Q&A turn with a Retry button.
 
 The provider is still `kind = "mock"` (the out-of-the-box default), so every question replays the same scripted text — or completes instantly with nothing.
 
-Fix: `libre-cr config`, set kind to `anthropic` or `openai_compat`, fill in model + key, save. Provider changes hot-reload — no restart needed. Verify with `curl -H "Authorization: Bearer $(cat ~/.config/libre-cr/token)" $(cat ~/.config/libre-cr/endpoint)/v1/config` — `provider.kind` should no longer be `mock`.
+Fix: in the settings, under *Model*, pick another provider than *Demo*, enter the key, pick a model and save. No restart needed. Verify with `curl -H "Authorization: Bearer $(cat ~/.config/libre-cr/token)" $(cat ~/.config/libre-cr/endpoint)/v1/config` — `provider.kind` should no longer be `mock`.
 
 ## Selector warnings banner
 
-A soft warning listing GitHub page elements the scraper couldn't fully recognize (GitHub changed its markup). Q&A keeps working off the repo; selection/highlight precision may degrade. Update Libre CR; if it persists on the latest build, please file an issue with the listed selectors.
+A soft warning listing GitHub page elements the scraper couldn't fully recognize (GitHub changed its markup). Answers keep working off the repo; selection/highlight precision may degrade. Update Libre CR; if it persists on the latest build, please file an issue with the listed selectors.
 
 ## Reading logs
 

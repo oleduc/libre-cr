@@ -185,10 +185,9 @@ pub struct GlobalInstructions {
 #[serde(default)]
 pub struct Limits {
     pub max_tool_turns: u32,
-    pub max_history_messages: u32,
     pub session_idle_evict_days: u32,
     // The context caps below bound what reaches the model. Every one is
-    // editable from the extension's options page (`POST /v1/config`), because
+    // editable from the extension's settings page (`POST /v1/config`), because
     // the right value depends on the model's context window: measured on one
     // PR, a single `get_pr_diff` without `paths` returned 589,499 chars
     // (~168k tokens) — over half of a 262k-token window in one tool result.
@@ -199,30 +198,21 @@ pub struct Limits {
     /// Max total chars of live tool output for one turn, across every round.
     /// The per-result cap alone still permits `max_tool_turns` × that cap.
     pub max_turn_tool_chars: usize,
-    /// How many of the most recent history turns replay their tool results
-    /// verbatim. Older turns replay a stub naming the tools they used.
-    pub replay_full_turns: usize,
-    /// Ceiling on full-fidelity history turns per ask, however many the panel
-    /// has expanded; oldest are demoted to stubs first.
-    pub replay_max_full_turns: usize,
-    /// Per-result cap when replaying a history turn's tool output.
-    pub replay_result_chars: usize,
-    /// Per-turn cap when replaying a history turn's tool output.
-    pub replay_turn_chars: usize,
+    /// Max chars of earlier conversation sent with a new message. The whole
+    /// conversation goes along until it reaches this; then the oldest tool
+    /// results are shortened first, and only after that are the oldest
+    /// exchanges left out.
+    pub max_history_chars: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
             max_tool_turns: 25,
-            max_history_messages: 30,
             session_idle_evict_days: 90,
             max_tool_result_chars: 20_000,
             max_turn_tool_chars: 120_000,
-            replay_full_turns: 2,
-            replay_max_full_turns: 5,
-            replay_result_chars: 20_000,
-            replay_turn_chars: 40_000,
+            max_history_chars: 200_000,
         }
     }
 }
@@ -354,8 +344,7 @@ pub fn derive_limits(
         // make progress under (`TOOL_RESULT_FLOOR_CHARS` is 2,000).
         max_tool_result_chars: part(0.020, 4_000),
         max_turn_tool_chars: part(0.130, 20_000),
-        replay_result_chars: part(0.020, 4_000),
-        replay_turn_chars: part(0.045, 8_000),
+        max_history_chars: part(0.220, 20_000),
     }
 }
 
@@ -399,7 +388,7 @@ mod tests {
         let c = Config::default();
         assert_eq!(c.server.bind, "127.0.0.1");
         assert_eq!(c.limits.max_tool_turns, 25);
-        assert_eq!(c.limits.max_history_messages, 30);
+        assert_eq!(c.limits.max_history_chars, 200_000);
         assert_eq!(c.provider.kind, "mock");
     }
 
@@ -410,6 +399,17 @@ mod tests {
         let back: Config = toml::from_str(&s).unwrap();
         assert_eq!(back.server.bind, c.server.bind);
         assert_eq!(back.limits.max_tool_turns, c.limits.max_tool_turns);
+    }
+
+    /// Caps that no longer exist are still in people's config files.
+    #[test]
+    fn retired_limits_in_a_config_file_are_ignored() {
+        let cfg: Config = toml::from_str(
+            "[limits]\nmax_tool_turns = 7\nmax_history_messages = 30\nreplay_full_turns = 2\n",
+        )
+        .expect("an older review.toml must still parse");
+        assert_eq!(cfg.limits.max_tool_turns, 7);
+        assert_eq!(cfg.limits.max_history_chars, 200_000);
     }
 
     #[test]
@@ -500,8 +500,7 @@ event = { type = "text_delta", text = "hi" }
         };
         near(d.max_tool_result_chars, l.max_tool_result_chars);
         near(d.max_turn_tool_chars, l.max_turn_tool_chars);
-        near(d.replay_result_chars, l.replay_result_chars);
-        near(d.replay_turn_chars, l.replay_turn_chars);
+        near(d.max_history_chars, l.max_history_chars);
     }
 
     #[test]

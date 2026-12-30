@@ -81,7 +81,7 @@ clear_presentation(scope?: "all" | "highlights" | "annotations")
 
 The agent clears its own previously-placed presentation effects. Useful when explaining a sequence: highlight A, talk about A, clear, highlight B, etc.
 
-Note: the user can also clear at any time via a button in the Q&A panel; this tool is for the agent to be a tidy citizen of the diff.
+Note: the user can also clear at any time via a button in the panel; this tool is for the agent to be a tidy citizen of the diff.
 
 ## Protocol
 
@@ -150,8 +150,8 @@ nothing points at any more.
 Every presentation call a turn made is already stored, as an ordinary tool
 trace. Restoring is therefore a **replay of what was recorded**, not a cache
 the extension keeps: `GET /v1/sessions/:id` carries each turn's successful
-presentation calls, and the panel shows a control on an expanded answer —
-"Show on diff (N)" — that applies them.
+presentation calls, and the panel shows a control under such an answer —
+"Show on diff (N)" — that applies them and offers their tour.
 
 - **One answer's effects at a time, and the panel says which.** Every path
   clears before it paints — a new question, a replay, the tour — so the page
@@ -169,7 +169,7 @@ presentation calls, and the panel shows a control on an expanded answer —
   land are skipped and the control reports what did (`3 of 5 shown`), because
   silently showing less than the answer describes is the failure this whole
   document exists to avoid.
-- The control appears only on an expanded answer that recorded at least one
+- The control appears only under an answer that recorded at least one
   call, so a conversation of plain answers gains no new furniture.
 
 Clearing on a new question is **unconditional** today: there is no "keep effects" setting, and `autoClearOnNewQuestion` is declared but never read. Notes place no DOM effects at all — the only tags are `highlight` and `annotation`, both agent-placed — so there is nothing reviewer-curated to preserve. Both the setting and note-effect carve-out are intended, not built.
@@ -203,7 +203,7 @@ Two roles in the extension:
 
 1. **Presentation handler.** Listens for `presentation_call` frames on the active WS. Looks up the tool name in a registry, validates the input shape, executes via the handler functions in `utils/presentation/handlers.ts`, replies with `presentation_result`.
 
-2. **Effect bookkeeping.** Tracks every effect by `effect_id` and tool (per-turn keying is intended, not built — see § Result envelope). Renders the Q&A panel's "X effects applied · [Clear]" footer. Implements the auto-clear logic on new-question / panel-close / nav.
+2. **Effect bookkeeping.** Tracks every effect by `effect_id` and tool (per-turn keying is intended, not built — see § Result envelope). Renders the panel's "X effects applied · [Clear]" footer. Implements the auto-clear logic on new-question / panel-close / nav.
 
 The highlight/annotate/scroll implementations descend from the POC's UI-controller code, rewritten rather than kept verbatim — no `UIController` type survives in the tree. What changed is who calls them: the extension itself, via the presentation handler, in response to daemon frames.
 
@@ -275,15 +275,9 @@ These are *hints*, not enforcement. The LLM still decides. If a verb produces a 
 
 ## User Controls
 
-### In the Q&A panel
+### In the panel
 
-```
-─────────────────────────────────────────
- 2 highlights · 1 annotation · [Clear all effects]
-─────────────────────────────────────────
-```
-
-A footer that shows what's currently applied and offers a single Clear button.
+A bar above the message box that shows what's currently applied, with the tour and one clear button.
 
 ### The guided tour
 
@@ -305,7 +299,7 @@ This replaced a timed replay that paced steps automatically. The pacing was
 never right: too fast to read, too slow to skim, and moving the page without
 being asked.
 
-### Settings (extension options page)
+### Settings (*not built*, see `05-browser-extension.md` § Settings Page)
 
 - `Auto-clear effects on new question` — bool, default on.
 - `Allow open_link in new tab` — bool, default on.
@@ -314,7 +308,7 @@ being asked.
 
 ### Per-session override
 
-A toggle in the panel header: 🔇 (presentation off for this session). One click and the next question's tool set excludes presentation tools. Stays off until cleared.
+**Let answers mark the diff** in the panel's ⋮ menu. Off, the next message's tool set excludes presentation tools, for this session, until it is turned on again.
 
 ## What Presentation Tools Don't Do
 

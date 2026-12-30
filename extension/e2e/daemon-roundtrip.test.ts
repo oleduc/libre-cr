@@ -2,7 +2,7 @@
 //
 // Spawns the real `libre-cr-review` binary (with the real `libre-cr-code`
 // child when available) under a tempdir `$HOME`, then drives it through the
-// extension's own `DaemonClient` / `AskSession`. This catches breakages
+// extension's own `DaemonClient` / `ChatSession`. This catches breakages
 // that the unit-level vitests can't — the extension talking to a real
 // running daemon over the wire.
 //
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DaemonClient } from "../utils/daemon/client";
-import { AskSession } from "../utils/daemon/ws";
+import { ChatSession } from "../utils/daemon/ws";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "../..");
@@ -110,7 +110,6 @@ function buildToml(codeBin: string, scriptBlock = ""): string {
     "",
     "[limits]",
     "max_tool_turns = 25",
-    "max_history_messages = 30",
     "session_idle_evict_days = 90",
     "",
     "[mock]",
@@ -323,22 +322,24 @@ describe("extension daemon round-trip", () => {
         files_changed: [],
       },
     );
-    const session = new AskSession(daemon.endpoint, daemon.token, sess.session_id);
+    const session = new ChatSession(daemon.endpoint, daemon.token, sess.session_id);
     const frames: string[] = [];
     session.onAny((f) => frames.push(f.type));
-    // Default mock provider script is empty — but the agent still emits a
-    // `done` frame at end-of-turn. That's enough to verify the AskSession
-    // open() → done() round-trip.
-    await session.open({ question: "anything to note?" });
+    const final = await session.send({ parts: [{ type: "text", text: "anything to note?" }] });
     session.close();
-    expect(frames).toContain("done");
+    expect(frames[0]).toBe("message_start");
+    expect(frames.at(-1)).toBe("message_done");
+    // The history holds what the panel was shown, in the shape it reads.
+    const { messages } = await client.getSession(sess.session_id);
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(messages[1]).toEqual(final);
   });
 
   it("presentation_call_round_trip", async () => {
     if (!daemon) return;
     // Re-spawn the daemon with a scripted mock provider that emits a
     // presentation tool call. The agent dispatches it as a presentation_call
-    // server frame; we reply via AskSession.sendPresentationResult and
+    // server frame; we reply via ChatSession.sendPresentationResult and
     // expect the turn to terminate.
     const home = mkdtempSync(join(tmpdir(), "lcr-e2e-pres-"));
     mkdirSync(join(home, ".config/libre-cr"), { recursive: true });
@@ -424,14 +425,14 @@ describe("extension daemon round-trip", () => {
           files_changed: [],
         },
       );
-      const session = new AskSession(endpoint, token, sess.session_id);
+      const session = new ChatSession(endpoint, token, sess.session_id);
       let presentationCallId: string | null = null;
       session.on("presentation_call", (f) => {
         presentationCallId = f.call_id;
         // Acknowledge so the agent can proceed past the dispatch.
         session.sendPresentationResult(f.call_id, true, { acknowledged: true });
       });
-      await session.open({ question: "scroll please" });
+      await session.send({ parts: [{ type: "text", text: "scroll please" }] });
       session.close();
       expect(presentationCallId).toBeTruthy();
     } finally {

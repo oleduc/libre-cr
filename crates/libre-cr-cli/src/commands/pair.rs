@@ -43,10 +43,10 @@ pub async fn run() -> Result<()> {
         .get("code")
         .and_then(|s| s.as_str())
         .ok_or_else(|| anyhow::anyhow!("daemon response missing `code`"))?;
+    println!("Endpoint:     {endpoint}");
     println!("Pairing code: {code}");
     println!();
-    println!("In the libre-cr browser extension's options page, click");
-    println!("\"Pair with daemon\" and enter this code. The code is single-use");
-    println!("and only valid while the daemon is running on this machine.");
+    println!("Enter both in the settings of the Libre CR browser extension.");
+    println!("The code works once, for the next 15 minutes, on this computer.");
     Ok(())
 }

@@ -4,7 +4,7 @@
 // clicks reload. With LIBRE_CR_DEV_RELOAD=1 in `.env.local`, `wxt.config.ts`
 // compiles a build ID into the code and writes the same ID next to it. Files of
 // an unpacked extension are read from disk, so a mismatch means a newer build.
-// The check runs when a PR page loads; that page needs one more refresh, since
+// The check runs when a GitHub page loads; that page needs one more refresh, since
 // its content script belongs to the old build.
 //
 // Without the flag the ID is empty and all of this compiles away.

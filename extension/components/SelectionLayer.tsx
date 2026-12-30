@@ -64,8 +64,8 @@ export function SelectionLayer({ onSelect, enabled = true }: SelectionLayerProps
     const click = (ev: MouseEvent) => {
       const target = ev.target as Node | null;
       // I14: although this listener is document-wide (capture), only clicks
-      // that land on diff-table cells inside a per-file diff container (either
-      // GitHub DOM — see `utils/github/selectors.ts`) may mutate the
+      // that land on diff-table cells inside a per-file diff container (any
+      // GitHub layout, see `utils/github/ui`) may mutate the
       // selection. Never hijack links, buttons or GitHub's own interactive
       // affordances inside a diff row.
       let el: Element | null = target instanceof Element ? target : null;

@@ -1,0 +1,6 @@
+/* Styles of the panel. They live in its shadow root, so GitHub's page and the
+   panel don't reach each other; see `mount.tsx` for the one part
+   that has to go on the page itself. */
+@import "./theme.css";
+@source "./";
+@source not "./pages";

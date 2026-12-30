@@ -5,7 +5,7 @@ use crate::config::WorktreeConfig;
 use crate::error::{ErrorCode, ToolError};
 use crate::repo::registry::RepoRegistry;
 use crate::util::{sanitize_ref, validate_ref};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
@@ -20,6 +20,8 @@ pub struct WorktreeManager {
     pub config: WorktreeConfig,
     pub registry: Arc<RepoRegistry>,
     flight: FlightMap,
+    /// Repositories whose branches were fetched since this daemon started.
+    refreshed: std::sync::Mutex<HashSet<String>>,
 }
 
 impl WorktreeManager {
@@ -29,6 +31,7 @@ impl WorktreeManager {
             config,
             registry,
             flight: std::sync::Mutex::new(HashMap::new()),
+            refreshed: std::sync::Mutex::new(HashSet::new()),
         }
     }
 
@@ -53,8 +56,9 @@ impl WorktreeManager {
     ///
     /// If the worktree already exists, the ref is re-fetched and the worktree
     /// is reset to the fetched tip when it diverged (force-push safety, I8).
-    /// The fetch is skipped only when the caller passes `expected_sha` and it
-    /// already matches the worktree's `HEAD`.
+    /// The ref is not fetched when the caller passes `expected_sha` and it
+    /// already matches the worktree's `HEAD`. The repository's branches are
+    /// still refreshed then, once per daemon run.
     pub async fn prepare(
         &self,
         repo_id: &str,
@@ -82,16 +86,18 @@ impl WorktreeManager {
         // a possibly-stale checkout.
         if wt_path.join(".git").exists() {
             // Fast path: caller already knows the tip and the worktree is on
-            // it — no network round-trip needed.
+            // it. That says nothing about the branch the PR is diffed against,
+            // which may be as old as the clone.
             if let Some(expected) = expected_sha {
                 if let Ok(head) = rev_parse(&wt_path, "HEAD").await {
                     if head == expected {
+                        self.refresh_branches_once(repo_id, &repo.local_path).await;
                         self.registry.upsert_worktree(&wt_path, repo_id, ref_name)?;
                         return Ok(wt_path);
                     }
                 }
             }
-            self.fetch_ref(&repo.local_path, ref_name).await?;
+            self.fetch_ref(repo_id, &repo.local_path, ref_name).await?;
             let fetched = rev_parse(&repo.local_path, "FETCH_HEAD").await?;
             let head = rev_parse(&wt_path, "HEAD").await.unwrap_or_default();
             if head != fetched {
@@ -111,7 +117,7 @@ impl WorktreeManager {
         }
 
         // Fetch the ref from origin.
-        self.fetch_ref(&repo.local_path, ref_name).await?;
+        self.fetch_ref(repo_id, &repo.local_path, ref_name).await?;
 
         // git worktree add --detach <path> FETCH_HEAD
         let add = crate::git::command(&repo.local_path)
@@ -131,23 +137,45 @@ impl WorktreeManager {
         Ok(wt_path)
     }
 
-    async fn fetch_ref(&self, repo_path: &Path, ref_name: &str) -> Result<(), ToolError> {
-        // Refresh the branches too. A PR is diffed against `origin/<base>`, and
-        // fetching the PR alone leaves that where the clone put it: everything
-        // merged since would look like part of the PR. FETCH_HEAD stays free
-        // for the ref below. If this fails, so will the fetch that matters.
+    async fn refresh_branches_once(&self, repo_id: &str, repo_path: &Path) {
+        // One fetch at a time: PRs of the same repository opened together
+        // would otherwise each start their own.
+        let lock = self.lock_for(repo_id);
+        let _guard = lock.lock().await;
+        if !self.refreshed.lock().unwrap().contains(repo_id) {
+            self.refresh_branches(repo_id, repo_path).await;
+        }
+    }
+
+    /// A PR is diffed against `origin/<base>`, and fetching the PR alone leaves
+    /// that where the clone put it: everything merged since would look like
+    /// part of the PR. A failure is only logged, so that a checkout that is
+    /// already there still opens offline; the next prepare tries again.
+    async fn refresh_branches(&self, repo_id: &str, repo_path: &Path) {
+        // FETCH_HEAD stays free for the ref that `fetch_ref` fetches next.
         let branches = crate::git::command(repo_path)
             .args(["fetch", "--no-write-fetch-head", "origin"])
             .output()
             .await;
         match branches {
-            Ok(o) if o.status.success() => {}
+            Ok(o) if o.status.success() => {
+                self.refreshed.lock().unwrap().insert(repo_id.to_string());
+            }
             Ok(o) => tracing::warn!(
                 stderr = %String::from_utf8_lossy(&o.stderr),
                 "could not refresh the branches"
             ),
             Err(e) => tracing::warn!(error = %e, "could not refresh the branches"),
         }
+    }
+
+    async fn fetch_ref(
+        &self,
+        repo_id: &str,
+        repo_path: &Path,
+        ref_name: &str,
+    ) -> Result<(), ToolError> {
+        self.refresh_branches(repo_id, repo_path).await;
         let fetch_status = crate::git::command(repo_path)
             .args(["fetch", "origin"])
             .arg(ref_name)
@@ -434,6 +462,66 @@ mod tests {
             git(&wt, &["diff", "--name-only", "origin/main...HEAD"]),
             "from-the-pr"
         );
+    }
+
+    #[tokio::test]
+    async fn prepare_refreshes_the_base_of_a_pr_that_has_not_moved() {
+        let fx = fixture();
+        let clone = fx.manager.registry.require_repo("example.com/t/r").unwrap();
+        let clone = clone.local_path;
+        let commit = |origin: &Path, name: &str| {
+            std::fs::write(origin.join(name), "x\n").unwrap();
+            git(origin, &["add", "."]);
+            git(origin, &["commit", "-q", "-m", name]);
+        };
+        let clone_time_main = git(&clone, &["rev-parse", "origin/main"]);
+        commit(&fx.origin, "merged-since-the-clone");
+        git(&fx.origin, &["switch", "-q", "-c", "pr"]);
+        commit(&fx.origin, "from-the-pr");
+        git(&fx.origin, &["update-ref", "refs/pull/1/head", "HEAD"]);
+        let pr = "refs/pull/1/head";
+        let head = rev_parse(&fx.origin, "HEAD").await.unwrap();
+        let wt = fx
+            .manager
+            .prepare("example.com/t/r", pr, None, None)
+            .await
+            .unwrap();
+        let files = |wt: &Path| git(wt, &["diff", "--name-only", "origin/main...HEAD"]);
+
+        // A checkout left by a daemon that never refreshed the base.
+        let stale = ["update-ref", "refs/remotes/origin/main", &clone_time_main];
+        git(&clone, &stale);
+        assert_eq!(files(&wt), "from-the-pr\nmerged-since-the-clone");
+        let next_run = || {
+            WorktreeManager::new(
+                fx.manager.root.clone(),
+                WorktreeConfig::default(),
+                fx.manager.registry.clone(),
+            )
+        };
+
+        // Offline, the checkout still opens, and the refresh is not ticked off.
+        let away = fx.origin.with_file_name("origin-away");
+        let manager = next_run();
+        std::fs::rename(&fx.origin, &away).unwrap();
+        manager
+            .prepare("example.com/t/r", pr, None, Some(&head))
+            .await
+            .unwrap();
+        std::fs::rename(&away, &fx.origin).unwrap();
+        manager
+            .prepare("example.com/t/r", pr, None, Some(&head))
+            .await
+            .unwrap();
+        assert_eq!(files(&wt), "from-the-pr");
+
+        // Once per run: the next open leaves the network alone.
+        git(&clone, &stale);
+        manager
+            .prepare("example.com/t/r", pr, None, Some(&head))
+            .await
+            .unwrap();
+        assert_eq!(files(&wt), "from-the-pr\nmerged-since-the-clone");
     }
 
     #[tokio::test]

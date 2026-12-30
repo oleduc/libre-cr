@@ -90,8 +90,7 @@ libre-cr v0.1.0
 
 To pair the browser extension:
   1. Run `libre-cr pair` — it mints a one-time code through the running daemon.
-  2. Open the extension's options page.
-  3. Click "Pair with daemon" and enter that code.
+  2. Open the extension's settings and enter what it printed.
 
 Logs:    ~/.local/state/libre-cr/log/
 Config:  ~/.config/libre-cr/
@@ -111,8 +110,7 @@ libre-cr stop                     Stop both daemons gracefully
 libre-cr restart
 libre-cr status                   Show health, version, ports, PIDs
 libre-cr logs [-f]                Tail both daemons' logs
-libre-cr pair                     Issue a pairing code through the running daemon (POST /v1/pair/issue)
-libre-cr config                   Open the review daemon's config UI (<endpoint>/config-ui?token=…)
+libre-cr pair                     Print the endpoint and a pairing code from the running daemon (POST /v1/pair/issue)
 libre-cr doctor                   Diagnose: git, binaries on PATH, file perms, endpoint format
 libre-cr update                   Check for updates; apply if user confirms
 libre-cr version
@@ -240,7 +238,7 @@ Future: auto-update opt-in flag in config.
 | Same | Same | Normal |
 | Newer extension, older daemon | Older daemon doesn't recognize a new HTTP route | Extension feature-detects via `GET /v1/health`'s version; degrades or prompts to update |
 | Older extension, newer daemon | Daemon supports old routes (semver: minor versions stay back-compatible) | Normal |
-| Major mismatch | Extension refuses to pair, shows update prompt | |
+| Different `protocol_version` | Any | The panel says which side to update and creates no session; pairing still works |
 
 We publish a compatibility matrix in the docs and try not to break wire compatibility between minor versions.
 
@@ -303,7 +301,7 @@ Release on a tag push. Homebrew / Scoop formulas auto-bumped from the release ma
 
 We do not bundle any of these. `libre-cr doctor` checks for git and warns clearly if it's missing.
 
-The LLM key can be supplied two ways, in priority order: (1) saved through the config UI (`/config-ui`, stored encrypted in `review.toml`); or (2) the ambient `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` environment variable, used automatically when no key is saved. The config UI reports which env vars it can detect.
+The LLM key can be supplied two ways, in priority order: (1) saved in the extension's settings page (stored encrypted in `review.toml`); or (2) the ambient `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` environment variable, used automatically when no key is saved. The settings page reports which env vars the daemon detected.
 
 ## Multi-Machine Considerations
 

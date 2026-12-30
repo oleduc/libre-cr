@@ -1,42 +1,26 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import { ConversationTurn, severityGlyph } from "../components/ConversationTurn";
+import { MessageView } from "../components/Message";
+import { note } from "./helpers/messages";
 
-describe("ConversationTurn note rendering + edit", () => {
+describe("MessageView note rendering + edit", () => {
   afterEach(() => cleanup());
 
-  it("renders a severity glyph beside the note", () => {
+  it("says how severe the note is", () => {
     render(
-      <ConversationTurn
-        turn={{
-          kind: "note",
-          id: "n1",
-          noteId: "n1",
-          content: "looks fine",
-          severity: "warning",
-        }}
+      <MessageView
+        message={note("looks fine", "warning", "n1")}
       />,
     );
     expect(screen.getByLabelText(/severity warning/)).toBeTruthy();
   });
 
-  it("severityGlyph maps to a stable icon set", () => {
-    expect(severityGlyph("info")).toBeTruthy();
-    expect(severityGlyph("critical")).toBeTruthy();
-  });
-
   it("clicking Edit opens an inline editor and Save invokes onEditNote", async () => {
     const onEditNote = vi.fn().mockResolvedValue(undefined);
     render(
-      <ConversationTurn
-        turn={{
-          kind: "note",
-          id: "n1",
-          noteId: "n1",
-          content: "old text",
-          severity: "info",
-        }}
+      <MessageView
+        message={note("old text", "info", "n1")}
         onEditNote={onEditNote}
       />,
     );
@@ -55,14 +39,8 @@ describe("ConversationTurn note rendering + edit", () => {
   it("requires a second click on Delete to confirm", async () => {
     const onDeleteNote = vi.fn().mockResolvedValue(undefined);
     render(
-      <ConversationTurn
-        turn={{
-          kind: "note",
-          id: "n1",
-          noteId: "n2",
-          content: "x",
-          severity: "info",
-        }}
+      <MessageView
+        message={note("x", "info", "n2")}
         onDeleteNote={onDeleteNote}
       />,
     );

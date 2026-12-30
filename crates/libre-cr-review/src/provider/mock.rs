@@ -99,7 +99,7 @@ impl Provider for MockProvider {
     }
 
     async fn list_models(&self) -> Result<Vec<ModelInfo>> {
-        // Canned list so the config-UI "Fetch models" flow is testable
+        // Canned list so the settings page "Fetch models" flow is testable
         // without any network access.
         Ok(vec![
             ModelInfo {

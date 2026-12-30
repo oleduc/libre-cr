@@ -1,9 +1,6 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
-import { Options } from "./Options";
+import { createRoot } from "react-dom/client";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <Options />
-  </React.StrictMode>,
-);
+import { Settings } from "../../components/pages/Settings";
+import "../../components/pages/pages.css";
+
+createRoot(document.getElementById("root")!).render(<Settings />);

@@ -58,9 +58,15 @@ welcome but must be flagged.
   through `parseServerFrame` (`extension/utils/daemon/frames.ts`), which
   drops unknown/malformed frames with a warning instead of crashing the
   panel. New frame types extend `SERVER_FRAME_TYPES` and the union together.
-- **Inline styles, not Tailwind.** All panel CSS is a string constant
-  injected into the Shadow DOM (`extension/components/styles.ts`) so nothing
-  leaks to/from the host page and there is no bundler-side CSS pipeline.
+- **Tailwind and shadcn/ui for the panel and the extension's own pages.** The
+  panel lives in a shadow root (`components/panel.css`), so nothing leaks to or
+  from GitHub's page; the settings and the popup are ordinary pages
+  (`components/pages/pages.css`). Both share `components/theme.css`: use its names (`bg-muted`, `text-destructive`), not colours. Components in
+  `components/ui/` are shadcn's own; `npx shadcn add` writes them next to
+  `extension/`, so move them, and give new pop-ups
+  `container={usePortalContainer()}` or they open outside the shadow root,
+  unstyled. Marks on GitHub's own page stay plain CSS keyed on `data-*`
+  (`utils/presentation/page-styles.ts`).
 - `chrome.storage` access only through the typed `StorageShape` keys in
   `extension/utils/daemon/storage.ts` — add a key there, never ad-hoc.
 - Comments mirror Rust: each module opens with a header comment that names
@@ -109,8 +115,9 @@ Both SQLite stores (`crates/libre-cr-review/src/storage/migrations.rs`,
   `extension/e2e{,-browser}/` — never in a daemon crate.
 - **Fixture builders, not checked-in repos**: git fixtures are constructed
   programmatically (`crates/libre-cr-e2e/tests/common/git_fixture.rs`);
-  HTML fixtures for the browser suite are a single static page
-  (`extension/e2e-browser/fixtures/pr-page.html`).
+  HTML fixtures for the browser suite are one static page per GitHub layout
+  (`extension/e2e-browser/fixtures/`). Trim them from GitHub's own markup: a
+  page written to match our selectors can't show what they miss.
 - **No sleep-as-sync.** Wait on observable conditions with a deadline
   (endpoint-file polling in `tests/common/spawned_daemon.rs`). Short sleeps
   are acceptable only as the poll interval inside such a loop.

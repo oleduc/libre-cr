@@ -41,6 +41,7 @@ pub fn question_turn(session_id: &str, turn_id: &str, question: &str) -> Turn {
         usage_out: 0,
         created_at: chrono::Utc::now().timestamp_millis(),
         source_turn_id: None,
+        error: None,
     }
 }
 
@@ -60,6 +61,9 @@ pub fn trace(
         output_json: serde_json::json!({}),
         duration_ms: 1,
         ok,
+        round: 1,
+        answer_offset: 0,
+        truncated_from: None,
     }
 }
 
@@ -96,9 +100,22 @@ pub async fn start_server_with(
     provider: Arc<dyn Provider>,
     config_path: Option<std::path::PathBuf>,
 ) -> Harness {
+    serve_with(cfg, provider, config_path, Arc::new(MockCodeDaemonClient)).await
+}
+
+pub async fn start_server_with_code_daemon(code_daemon: Arc<dyn CodeDaemonClient>) -> Harness {
+    let provider = Arc::new(MockProvider::new(vec![]));
+    serve_with(Config::default(), provider, None, code_daemon).await
+}
+
+async fn serve_with(
+    cfg: Config,
+    provider: Arc<dyn Provider>,
+    config_path: Option<std::path::PathBuf>,
+    code_daemon: Arc<dyn CodeDaemonClient>,
+) -> Harness {
     let store = Store::open_in_memory().unwrap();
     let install_key = Arc::new(InstallKey::from_bytes([0u8; 32]));
-    let code_daemon: Arc<dyn CodeDaemonClient> = Arc::new(MockCodeDaemonClient);
     let state = AppStateBuilder {
         store: store.clone(),
         config: ConfigStore::new(cfg),

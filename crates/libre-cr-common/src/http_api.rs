@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::chat::ChatMessage;
+
 /// `code_daemon` sub-object inside [`HealthResponse`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodeDaemonHealth {
@@ -69,13 +71,14 @@ pub struct ListSessionsResponse {
     pub sessions: Vec<SessionSummary>,
 }
 
-/// `GET /v1/sessions/:id`. `turns` and `status` carry review-daemon-internal
-/// shapes (turn rows, worktree status) that don't cross any other crate
-/// boundary; they stay schemaless here.
+/// `GET /v1/sessions/:id`. `messages` is the whole conversation, oldest first,
+/// notes included. `status` carries a review-daemon-internal shape (worktree
+/// status) that doesn't cross any other crate boundary; it stays schemaless
+/// here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionDetailResponse {
     pub session: SessionSummary,
-    pub turns: Vec<serde_json::Value>,
+    pub messages: Vec<ChatMessage>,
     pub worktree_ready: bool,
     pub status: Option<serde_json::Value>,
     pub head_sha: Option<String>,
@@ -101,7 +104,7 @@ pub struct PairRedeemResponse {
 pub struct SearchHit {
     pub session_id: String,
     pub pr_url: String,
-    pub turn_id: String,
+    pub message_id: String,
     pub snippet: String,
     pub score: f64,
 }
@@ -146,7 +149,7 @@ pub struct ModelInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
     /// The model's context window, when the provider reports one. Absent is
-    /// "not stated", never "small" — the config UI offers to size the caps
+    /// "not stated", never "small" — the settings page offers to size the caps
     /// from it only when it is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_tokens: Option<u64>,
@@ -158,7 +161,7 @@ pub struct ModelInfo {
     pub max_output_tokens: Option<u64>,
 }
 
-/// What a provider actually reads from its config. The config UI disables the
+/// What a provider actually reads from its config. The settings page disables the
 /// fields a provider ignores rather than letting a user tune a value that goes
 /// nowhere — `temperature` on a backend that rejects sampling parameters, an
 /// API key on one that signs in.
@@ -194,7 +197,7 @@ impl Default for ProviderCapabilities {
 }
 
 /// `GET /v1/limits/derive?context_tokens=N` — the character caps that suit a
-/// context window of that size. Returned for the config UI to *fill in*; the
+/// context window of that size. Returned for the settings page to *fill in*; the
 /// daemon stores nothing until the form is saved.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DerivedLimits {
@@ -205,8 +208,7 @@ pub struct DerivedLimits {
     pub max_tokens: u32,
     pub max_tool_result_chars: usize,
     pub max_turn_tool_chars: usize,
-    pub replay_result_chars: usize,
-    pub replay_turn_chars: usize,
+    pub max_history_chars: usize,
 }
 
 /// `POST /v1/provider/models`.
@@ -216,7 +218,7 @@ pub struct ModelsResponse {
 }
 
 /// `GET /v1/provider/detected`. Reports whether ambient API-key environment
-/// variables are present in the daemon's environment so the config UI can
+/// variables are present in the daemon's environment so the settings page can
 /// offer a one-click "use the detected key" option.
 ///
 /// Env vars only (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`).
@@ -304,7 +306,7 @@ mod tests {
         let v = serde_json::to_value(&m).unwrap();
         assert_eq!(v["id"], "gpt-4o");
         assert!(v.get("display_name").is_none());
-        // A provider that cannot state a window omits the field; the config UI
+        // A provider that cannot state a window omits the field; the settings page
         // reads absent as "unknown" and leaves cap sizing unavailable.
         assert!(v.get("context_tokens").is_none());
     }
@@ -326,7 +328,7 @@ mod tests {
             results: vec![SearchHit {
                 session_id: "s".into(),
                 pr_url: "u".into(),
-                turn_id: "t".into(),
+                message_id: "t".into(),
                 snippet: "[hit]".into(),
                 score: 1.5,
             }],

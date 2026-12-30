@@ -171,12 +171,62 @@ pub struct Turn {
     pub created_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_turn_id: Option<String>,
+    /// Why a turn with status `error` failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl Turn {
+    /// The answer as the model wrote it, and what went wrong if it failed.
+    /// Before schema 6 the failure was appended to the answer; this takes the
+    /// two apart again.
+    pub fn answer_and_error(&self) -> (&str, Option<&str>) {
+        let answer = self.answer.as_deref().unwrap_or_default();
+        if self.status == TurnStatus::Error && self.error.is_none() {
+            if let Some((text, error)) = answer
+                .strip_suffix(")_")
+                .and_then(|a| a.rsplit_once("\n\n_(turn failed: "))
+            {
+                return (text, Some(error));
+            }
+        }
+        (answer, self.error.as_deref())
+    }
+}
+
+/// A stretch of an answer and the tool calls that followed it.
+#[derive(Debug, PartialEq)]
+pub struct AnswerStep<'a> {
+    pub text: &'a str,
+    pub calls: &'a [ToolTrace],
+}
+
+/// Cut an answer at its tool rounds. The last step is what came after every
+/// call, so it has no calls of its own and its text may be empty.
+pub fn answer_steps<'a>(answer: &'a str, traces: &'a [ToolTrace]) -> Vec<AnswerStep<'a>> {
+    let mut steps = Vec::new();
+    let mut from = 0;
+    for calls in traces.chunk_by(|a, b| a.round == b.round) {
+        let to = answer
+            .floor_char_boundary(calls[0].answer_offset.max(0) as usize)
+            .max(from);
+        steps.push(AnswerStep {
+            text: &answer[from..to],
+            calls,
+        });
+        from = to;
+    }
+    steps.push(AnswerStep {
+        text: &answer[from..],
+        calls: &[],
+    });
+    steps
 }
 
 /// Alias for code clarity at use-sites: a note is a `Turn` with `kind = Note`.
 pub type Note = Turn;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolTrace {
     pub trace_id: String,
     pub turn_id: String,
@@ -186,6 +236,18 @@ pub struct ToolTrace {
     pub output_json: serde_json::Value,
     pub duration_ms: i64,
     pub ok: bool,
+    /// Which model round made the call, from 1. Calls of one round were asked
+    /// for together. 0 on rows older than schema 6.
+    #[serde(default)]
+    pub round: i64,
+    /// How much of the turn's answer (in bytes) had been written when the call
+    /// was made, so the answer can be replayed with its calls in place. 0 on
+    /// rows older than schema 6: those calls go before the text.
+    #[serde(default)]
+    pub answer_offset: i64,
+    /// Size of the result in chars when the model got a shortened one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncated_from: Option<i64>,
 }
 
 #[cfg(test)]

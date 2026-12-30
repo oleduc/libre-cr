@@ -9,11 +9,11 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.95"
 license = "MIT"
-repository = "https://github.com/libre-cr/libre-cr"
+repository = "https://github.com/oleduc/libre-cr"
 homepage = "https://libre-cr.dev"
 authors = ["Libre CR contributors"]
 

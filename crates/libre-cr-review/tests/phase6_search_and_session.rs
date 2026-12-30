@@ -164,16 +164,17 @@ async fn ws_free_form_ask_streams_when_verb_is_absent() {
     let body: serde_json::Value = resp.json().await.unwrap();
     let sid = body["session_id"].as_str().unwrap().to_string();
 
-    let ws_url = format!("ws://{}/v1/sessions/{}/ask", h.addr, sid);
+    let ws_url = format!("ws://{}/v1/sessions/{}/chat", h.addr, sid);
     let mut req = ws_url.into_client_request().unwrap();
     req.headers_mut().insert(
         "authorization",
         HeaderValue::from_str(&format!("Bearer {}", h.token)).unwrap(),
     );
     let (mut ws, _resp) = tokio_tungstenite::connect_async(req).await.unwrap();
-    // No `verb`, no `selection` — pure free-form ask.
+    // No action, no context — a plain message.
     ws.send(Message::text(
-        json!({"question":"what is going on here?"}).to_string(),
+        json!({"type":"message","parts":[{"type":"text","text":"what is going on here?"}]})
+            .to_string(),
     ))
     .await
     .unwrap();
@@ -193,7 +194,7 @@ async fn ws_free_form_ask_streams_when_verb_is_absent() {
         };
         match f {
             ServerFrame::TextDelta { .. } => got_text = true,
-            ServerFrame::Done { .. } => {
+            ServerFrame::MessageDone { .. } => {
                 got_done = true;
                 break;
             }
@@ -206,7 +207,7 @@ async fn ws_free_form_ask_streams_when_verb_is_absent() {
 }
 
 #[tokio::test]
-async fn note_with_source_turn_id_round_trips() {
+async fn note_with_source_message_id_round_trips() {
     let h = common::start_server_default().await;
     let c = reqwest::Client::new();
     let r = c
@@ -225,7 +226,7 @@ async fn note_with_source_turn_id_round_trips() {
         .json(&json!({
             "content": "Pinned from an answer",
             "severity": "warning",
-            "source_turn_id": "t_source_xyz",
+            "source_message_id": "t_source_xyz",
         }))
         .send()
         .await
@@ -239,11 +240,12 @@ async fn note_with_source_turn_id_round_trips() {
         .await
         .unwrap();
     let body: serde_json::Value = r.json().await.unwrap();
-    let turns = body["turns"].as_array().unwrap();
-    let note = turns
+    let messages = body["messages"].as_array().unwrap();
+    let note = messages
         .iter()
-        .find(|t| t["kind"] == "note")
-        .expect("note turn");
-    assert_eq!(note["source_turn_id"], "t_source_xyz");
+        .find(|m| m["role"] == "note")
+        .expect("note message");
+    assert_eq!(note["source_message_id"], "t_source_xyz");
+    assert_eq!(note["parts"][0]["text"], "Pinned from an answer");
     assert_eq!(note["severity"], "warning");
 }

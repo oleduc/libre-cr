@@ -10,16 +10,9 @@ import {
   openLink,
   scrollTo,
 } from "../utils/presentation/handlers";
+import { diffFile } from "./helpers/diff";
 
-const FIXTURE = `
-<div class="file" data-tagsearch-path="src/auth.ts">
-  <table>
-    <tr><td class="blob-num" data-line-number="10"></td><td class="blob-code">a</td></tr>
-    <tr><td class="blob-num" data-line-number="11"></td><td class="blob-code">b</td></tr>
-    <tr><td class="blob-num" data-line-number="12"></td><td class="blob-code">c</td></tr>
-  </table>
-</div>
-`;
+const FIXTURE = diffFile("src/auth.ts", { 10: "a", 11: "b", 12: "c" });
 
 describe("presentation handlers", () => {
   beforeEach(() => {
@@ -132,13 +125,8 @@ describe("presentation handlers", () => {
 
 /** A file with `lines` rendered rows, to exercise a wide highlight range. */
 function bigFixture(lines: number): string {
-  const rows = Array.from(
-    { length: lines },
-    (_, i) =>
-      `<tr><td class="blob-num" data-line-number="${i + 1}"></td>` +
-      `<td class="blob-code">line ${i + 1}</td></tr>`,
-  ).join("");
-  return `<div class="file" data-tagsearch-path="big.py"><table>${rows}</table></div>`;
+  const code = Array.from({ length: lines }, (_, i) => [i + 1, `line ${i + 1}`]);
+  return diffFile("big.py", Object.fromEntries(code));
 }
 
 describe("highlight_lines range cap", () => {

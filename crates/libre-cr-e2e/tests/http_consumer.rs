@@ -333,12 +333,23 @@ async fn config_get_returns_non_sensitive() {
         .json()
         .await
         .unwrap();
-    // The encrypted API key must not leak in the GET response.
-    let dump = serde_json::to_string(&body).unwrap();
-    assert!(
-        !dump.contains("api_key_enc") && !dump.contains("api_key"),
-        "/v1/config leaked sensitive key: {dump}"
+    // The API key must not leak, encrypted or not: only whether there is one.
+    let provider = body["provider"].as_object().unwrap();
+    let mut fields: Vec<_> = provider.keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "endpoint",
+            "has_api_key",
+            "kind",
+            "max_tokens",
+            "model",
+            "temperature"
+        ]
     );
+    assert_eq!(provider["has_api_key"], false);
+    assert!(!body.to_string().contains("api_key_enc"));
 }
 
 #[tokio::test]
@@ -370,23 +381,6 @@ async fn config_post_persists_across_restart() {
         .unwrap();
     assert_eq!(cfg["provider"]["model"], "persisted-x");
     assert_eq!(cfg["provider"]["max_tokens"], 1234);
-}
-
-#[tokio::test]
-async fn config_ui_serves_html() {
-    let Some(d) = spawn_or_skip("config_ui_serves_html").await else {
-        return;
-    };
-    let resp = http_client().get(d.url("/config-ui")).send().await.unwrap();
-    assert!(resp.status().is_success());
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    assert!(ct.starts_with("text/html"), "content-type was {ct}");
-    let body = resp.text().await.unwrap();
-    assert!(body.contains("Libre CR"));
 }
 
 // ─── notes ────────────────────────────────────────────────────────────────
@@ -464,7 +458,7 @@ async fn notes_back_reference() {
         .bearer_auth(&d.token)
         .json(&json!({
             "content":"saved from a Q&A turn",
-            "source_turn_id":"turn-xyz",
+            "source_message_id":"turn-xyz",
         }))
         .send()
         .await
@@ -474,8 +468,7 @@ async fn notes_back_reference() {
         .unwrap();
     let note_id = created["note_id"].as_str().unwrap();
 
-    // GET /v1/sessions/:id returns turns; note rows are turns with
-    // kind=Note. Verify the source_turn_id round-tripped.
+    // Notes are part of the conversation. Verify the source id round-tripped.
     let got: Value = c
         .get(d.url(&format!("/v1/sessions/{sid}")))
         .bearer_auth(&d.token)
@@ -485,12 +478,12 @@ async fn notes_back_reference() {
         .json()
         .await
         .unwrap();
-    let turns = got["turns"].as_array().expect("turns");
-    let row = turns
+    let messages = got["messages"].as_array().expect("messages");
+    let row = messages
         .iter()
-        .find(|t| t["turn_id"] == note_id)
-        .expect("note turn not in history");
-    assert_eq!(row["source_turn_id"], "turn-xyz");
+        .find(|m| m["id"] == note_id)
+        .expect("note not in history");
+    assert_eq!(row["source_message_id"], "turn-xyz");
 }
 
 // ─── export ───────────────────────────────────────────────────────────────
@@ -716,8 +709,9 @@ fn urlencode(s: &str) -> String {
 }
 
 #[tokio::test]
-async fn ws_ask_streams_text_and_tool_frames() {
-    let Some(d) = spawn_with_script("ws_ask_streams_text_and_tool_frames", one_word_script()).await
+async fn ws_chat_streams_text_and_tool_frames() {
+    let Some(d) =
+        spawn_with_script("ws_chat_streams_text_and_tool_frames", one_word_script()).await
     else {
         return;
     };
@@ -736,15 +730,17 @@ async fn ws_ask_streams_text_and_tool_frames() {
 
     // Connect via the query-param token fallback the browser uses.
     let mut ws = ws_connect(
-        &d.ws_url(&format!("/v1/sessions/{sid}/ask")),
+        &d.ws_url(&format!("/v1/sessions/{sid}/chat")),
         &d.token,
         true,
     )
     .await
     .expect("ws connect");
-    ws.send(Message::text(json!({"question":"hi"}).to_string()))
-        .await
-        .unwrap();
+    ws.send(Message::text(
+        json!({"type":"message","parts":[{"type":"text","text":"hi"}]}).to_string(),
+    ))
+    .await
+    .unwrap();
 
     let mut saw_text = false;
     let mut saw_done = false;
@@ -761,7 +757,7 @@ async fn ws_ask_streams_text_and_tool_frames() {
         if let Ok(frame) = serde_json::from_str::<ServerFrame>(&s) {
             match frame {
                 ServerFrame::TextDelta { .. } => saw_text = true,
-                ServerFrame::Done { .. } => {
+                ServerFrame::MessageDone { .. } => {
                     saw_done = true;
                     break;
                 }
@@ -775,8 +771,8 @@ async fn ws_ask_streams_text_and_tool_frames() {
 }
 
 #[tokio::test]
-async fn ws_ask_persists_turn() {
-    let Some(d) = spawn_with_script("ws_ask_persists_turn", one_word_script()).await else {
+async fn ws_chat_persists_turn() {
+    let Some(d) = spawn_with_script("ws_chat_persists_turn", one_word_script()).await else {
         return;
     };
     let c = http_client();
@@ -793,20 +789,21 @@ async fn ws_ask_persists_turn() {
     let sid = sess["session_id"].as_str().unwrap().to_string();
     // Drive a turn.
     let mut ws = ws_connect(
-        &d.ws_url(&format!("/v1/sessions/{sid}/ask")),
+        &d.ws_url(&format!("/v1/sessions/{sid}/chat")),
         &d.token,
         true,
     )
     .await
     .unwrap();
     ws.send(Message::text(
-        json!({"question":"what is the change?"}).to_string(),
+        json!({"type":"message","parts":[{"type":"text","text":"what is the change?"}]})
+            .to_string(),
     ))
     .await
     .unwrap();
     while let Ok(Some(Ok(msg))) = timeout(PATIENCE, ws.next()).await {
         if let Message::Text(s) = msg {
-            if let Ok(ServerFrame::Done { .. }) = serde_json::from_str::<ServerFrame>(&s) {
+            if let Ok(ServerFrame::MessageDone { .. }) = serde_json::from_str::<ServerFrame>(&s) {
                 break;
             }
         }
@@ -827,21 +824,21 @@ async fn ws_ask_persists_turn() {
             .json()
             .await
             .unwrap();
-        let turns = got_resp["turns"].as_array().cloned().unwrap_or_default();
-        if turns
+        let messages = got_resp["messages"].as_array().cloned().unwrap_or_default();
+        if messages
             .iter()
-            .any(|t| t["question"].as_str() == Some("what is the change?"))
+            .any(|m| m["parts"][0]["text"] == "what is the change?")
         {
             got = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(got, "ask turn was never persisted to history");
+    assert!(got, "the message was never persisted to history");
 }
 
 #[tokio::test]
-async fn ws_ask_409_on_concurrent() {
+async fn ws_chat_409_on_concurrent() {
     use libre_cr_review::config::ScriptedEvent;
     use libre_cr_review::provider::StreamEvent;
     let hanging = vec![ScriptedEvent {
@@ -850,7 +847,7 @@ async fn ws_ask_409_on_concurrent() {
             text: "hold".into(),
         },
     }];
-    let Some(d) = spawn_with_script("ws_ask_409_on_concurrent", hanging).await else {
+    let Some(d) = spawn_with_script("ws_chat_409_on_concurrent", hanging).await else {
         return;
     };
     let c = http_client();
@@ -865,11 +862,13 @@ async fn ws_ask_409_on_concurrent() {
         .await
         .unwrap();
     let sid = sess["session_id"].as_str().unwrap().to_string();
-    let url = d.ws_url(&format!("/v1/sessions/{sid}/ask"));
+    let url = d.ws_url(&format!("/v1/sessions/{sid}/chat"));
     let mut ws1 = ws_connect(&url, &d.token, true).await.unwrap();
-    ws1.send(Message::text(json!({"question":"hold"}).to_string()))
-        .await
-        .unwrap();
+    ws1.send(Message::text(
+        json!({"type":"message","parts":[{"type":"text","text":"hold"}]}).to_string(),
+    ))
+    .await
+    .unwrap();
     // Wait briefly until the daemon registers the busy slot. Polling is
     // unavoidable here — there's no observable signal short of trying.
     let mut got_409 = false;
@@ -890,7 +889,7 @@ async fn ws_ask_409_on_concurrent() {
 }
 
 #[tokio::test]
-async fn ws_ask_cancellation_persists_partial() {
+async fn ws_chat_cancellation_persists_partial() {
     use libre_cr_review::config::ScriptedEvent;
     use libre_cr_review::provider::StreamEvent;
     let script = vec![
@@ -912,7 +911,7 @@ async fn ws_ask_cancellation_persists_partial() {
             event: StreamEvent::TextDelta { text: "".into() },
         },
     ];
-    let Some(d) = spawn_with_script("ws_ask_cancellation_persists_partial", script).await else {
+    let Some(d) = spawn_with_script("ws_chat_cancellation_persists_partial", script).await else {
         return;
     };
     let c = http_client();
@@ -927,11 +926,13 @@ async fn ws_ask_cancellation_persists_partial() {
         .await
         .unwrap();
     let sid = sess["session_id"].as_str().unwrap().to_string();
-    let url = d.ws_url(&format!("/v1/sessions/{sid}/ask"));
+    let url = d.ws_url(&format!("/v1/sessions/{sid}/chat"));
     let mut ws = ws_connect(&url, &d.token, true).await.unwrap();
-    ws.send(Message::text(json!({"question":"keep going"}).to_string()))
-        .await
-        .unwrap();
+    ws.send(Message::text(
+        json!({"type":"message","parts":[{"type":"text","text":"keep going"}]}).to_string(),
+    ))
+    .await
+    .unwrap();
     // Wait for at least one text frame.
     let mut saw_text = false;
     while let Ok(Some(Ok(msg))) = timeout(PATIENCE, ws.next()).await {
@@ -946,7 +947,7 @@ async fn ws_ask_cancellation_persists_partial() {
     let _ = ws.close(None).await;
     drop(ws);
 
-    // The cancelled turn must surface in history with status=cancelled and
+    // The cancelled turn must surface in history with status=stopped and
     // a non-empty answer prefix.
     let mut found = false;
     let deadline = give_up_at();
@@ -961,9 +962,9 @@ async fn ws_ask_cancellation_persists_partial() {
             .json()
             .await
             .unwrap();
-        for t in got["turns"].as_array().cloned().unwrap_or_default() {
-            if t["status"] == "cancelled" {
-                if let Some(ans) = t["answer"].as_str() {
+        for m in got["messages"].as_array().cloned().unwrap_or_default() {
+            if m["status"] == "stopped" {
+                if let Some(ans) = m["parts"][0]["text"].as_str() {
                     if ans.contains("partial") {
                         found = true;
                         break;
@@ -982,8 +983,8 @@ async fn ws_ask_cancellation_persists_partial() {
 }
 
 #[tokio::test]
-async fn ws_ask_query_token_required_on_upgrade() {
-    let Some(d) = spawn_or_skip("ws_ask_query_token_required_on_upgrade").await else {
+async fn ws_chat_query_token_required_on_upgrade() {
+    let Some(d) = spawn_or_skip("ws_chat_query_token_required_on_upgrade").await else {
         return;
     };
     let c = http_client();
@@ -998,7 +999,7 @@ async fn ws_ask_query_token_required_on_upgrade() {
         .await
         .unwrap();
     let sid = sess["session_id"].as_str().unwrap().to_string();
-    let url = d.ws_url(&format!("/v1/sessions/{sid}/ask"));
+    let url = d.ws_url(&format!("/v1/sessions/{sid}/chat"));
     // No query, no header — must be 401.
     let res = ws_connect(&url, "", false).await;
     match res {

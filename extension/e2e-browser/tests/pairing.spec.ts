@@ -1,4 +1,4 @@
-// Drive the extension options page through a full pairing flow with a
+// Drive the extension's settings page through a full pairing flow with a
 // real spawned daemon, verifying both the deep-link auto-pair path and the
 // hand-typed form path.
 //
@@ -23,7 +23,7 @@ test.describe("pairing flow", () => {
     await daemon?.kill();
   });
 
-  test("options page auto-pairs via deep link", async () => {
+  test("settings page auto-pairs via deep link", async () => {
     const browser = await launchWithExtension();
     try {
       const optionsUrl =
@@ -35,10 +35,8 @@ test.describe("pairing flow", () => {
       const optionsPage = await browser.context.newPage();
       await optionsPage.goto(optionsUrl);
 
-      // Auto-pair runs on mount — success appears as a green status line.
-      await expect(
-        optionsPage.getByText("Paired successfully.", { exact: false }),
-      ).toBeVisible({ timeout: 5_000 });
+      // Auto-pair runs on mount.
+      await expect(optionsPage.getByTestId("daemon-status")).toHaveText("Connected");
 
       // The page now shows the bound endpoint with an "Unpair" affordance.
       await expect(
@@ -89,15 +87,13 @@ test.describe("pairing flow", () => {
         `chrome-extension://${browser.extensionId}/options.html`,
       );
 
-      const endpointInput = optionsPage.locator('input[type="text"]').first();
+      const endpointInput = optionsPage.getByRole("textbox", { name: "Endpoint" });
       await endpointInput.fill(daemon.endpoint);
-      const codeInput = optionsPage.locator('input[type="text"]').nth(1);
+      const codeInput = optionsPage.getByRole("textbox", { name: "Pairing code" });
       await codeInput.fill(manualCode);
       await optionsPage.getByRole("button", { name: "Pair" }).click();
 
-      await expect(
-        optionsPage.getByText("Paired successfully.", { exact: false }),
-      ).toBeVisible({ timeout: 5_000 });
+      await expect(optionsPage.getByTestId("daemon-status")).toHaveText("Connected");
     } finally {
       await browser.context.close();
     }
@@ -111,18 +107,14 @@ test.describe("pairing flow", () => {
         `chrome-extension://${browser.extensionId}/options.html`,
       );
 
-      const endpointInput = optionsPage.locator('input[type="text"]').first();
+      const endpointInput = optionsPage.getByRole("textbox", { name: "Endpoint" });
       await endpointInput.fill(daemon.endpoint);
-      const codeInput = optionsPage.locator('input[type="text"]').nth(1);
+      const codeInput = optionsPage.getByRole("textbox", { name: "Pairing code" });
       await codeInput.fill("not-a-real-code");
       await optionsPage.getByRole("button", { name: "Pair" }).click();
 
-      // The error path renders the daemon's message in red. We don't pin the
-      // exact wording — only that some error is shown and pairing didn't
-      // claim success.
-      await expect(
-        optionsPage.getByText("Paired successfully.", { exact: false }),
-      ).toHaveCount(0, { timeout: 5_000 });
+      await expect(optionsPage.getByTestId("pair-error")).toContainText("That code is wrong");
+      await expect(optionsPage.getByTestId("daemon-status")).toHaveCount(0);
     } finally {
       await browser.context.close();
     }

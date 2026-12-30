@@ -25,7 +25,7 @@ async fn ws_streams_text_and_tool_frames() {
     let sid = body["session_id"].as_str().unwrap().to_string();
 
     // Build WS request
-    let url = format!("ws://{}/v1/sessions/{}/ask", h.addr, sid);
+    let url = format!("ws://{}/v1/sessions/{}/chat", h.addr, sid);
     let mut req = url.into_client_request().unwrap();
     req.headers_mut().insert(
         "authorization",
@@ -35,7 +35,8 @@ async fn ws_streams_text_and_tool_frames() {
     let (mut ws, _resp) = tokio_tungstenite::connect_async(req).await.unwrap();
     // Send init
     ws.send(Message::text(
-        json!({"question":"where is bcryptHash used?"}).to_string(),
+        json!({"type":"message","parts":[{"type":"text","text":"where is bcryptHash used?"}]})
+            .to_string(),
     ))
     .await
     .unwrap();
@@ -62,7 +63,7 @@ async fn ws_streams_text_and_tool_frames() {
                 assert_eq!(name, "grep");
             }
             ServerFrame::ToolResult { .. } => got_tool_result = true,
-            ServerFrame::Done { .. } => {
+            ServerFrame::MessageDone { .. } => {
                 got_done = true;
                 break;
             }
@@ -116,16 +117,18 @@ async fn ws_cancelled_turn_is_persisted_with_partial_answer() {
     let body: serde_json::Value = resp.json().await.unwrap();
     let sid = body["session_id"].as_str().unwrap().to_string();
 
-    let url = format!("ws://{}/v1/sessions/{}/ask", h.addr, sid);
+    let url = format!("ws://{}/v1/sessions/{}/chat", h.addr, sid);
     let mut req = url.into_client_request().unwrap();
     req.headers_mut().insert(
         "authorization",
         HeaderValue::from_str(&format!("Bearer {}", h.token)).unwrap(),
     );
     let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
-    ws.send(Message::text(json!({"question":"hi"}).to_string()))
-        .await
-        .unwrap();
+    ws.send(Message::text(
+        json!({"type":"message","parts":[{"type":"text","text":"hi"}]}).to_string(),
+    ))
+    .await
+    .unwrap();
 
     // Read at least one text frame so we know the server is streaming.
     let mut saw_text = false;
@@ -191,7 +194,7 @@ async fn ws_second_connect_returns_409() {
         .unwrap();
     let body: serde_json::Value = resp.json().await.unwrap();
     let sid = body["session_id"].as_str().unwrap().to_string();
-    let url = format!("ws://{}/v1/sessions/{}/ask", h.addr, sid);
+    let url = format!("ws://{}/v1/sessions/{}/chat", h.addr, sid);
 
     let mut req = url.clone().into_client_request().unwrap();
     req.headers_mut().insert(
@@ -199,9 +202,11 @@ async fn ws_second_connect_returns_409() {
         HeaderValue::from_str(&format!("Bearer {}", h.token)).unwrap(),
     );
     let (mut ws1, _) = tokio_tungstenite::connect_async(req).await.unwrap();
-    ws1.send(Message::text(json!({"question":"hold on"}).to_string()))
-        .await
-        .unwrap();
+    ws1.send(Message::text(
+        json!({"type":"message","parts":[{"type":"text","text":"hold on"}]}).to_string(),
+    ))
+    .await
+    .unwrap();
 
     // Give the server a moment to register the busy slot.
     tokio::time::sleep(std::time::Duration::from_millis(80)).await;
@@ -219,5 +224,14 @@ async fn ws_second_connect_returns_409() {
         }
         Err(e) => panic!("unexpected: {e}"),
     }
+
+    // Nor can the conversation be cleared under the answer.
+    let clear = c
+        .delete(format!("http://{}/v1/sessions/{sid}/messages", h.addr))
+        .bearer_auth(&h.token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(clear.status(), 409);
     let _ = ws1.close(None).await;
 }

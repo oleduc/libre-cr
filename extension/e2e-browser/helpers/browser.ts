@@ -31,6 +31,7 @@ export interface LaunchedBrowser {
  */
 export async function launchWithExtension(options: {
   headless?: boolean;
+  reducedMotion?: "reduce" | "no-preference";
 } = {}): Promise<LaunchedBrowser> {
   if (!existsSync(BUILT_EXT_PATH)) {
     throw new Error(
@@ -49,6 +50,8 @@ export async function launchWithExtension(options: {
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: false, // bypass headless_shell; we add --headless=new ourselves
     channel: "chromium",
+    // Positions are measured right after a click, not in the middle of a transition.
+    reducedMotion: options.reducedMotion ?? "reduce",
     args: [
       ...(headless ? ["--headless=new"] : []),
       `--disable-extensions-except=${BUILT_EXT_PATH}`,
