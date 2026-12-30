@@ -73,7 +73,7 @@
 
 ### Browser extension
 
-- Shows itself on GitHub PR pages (Manifest V3 content script + service worker).
+- Shows itself on GitHub PR pages (a content script and a background worker; Manifest V3 in Chrome, V2 in Firefox).
 - Detects PR context and scrapes PR data from the DOM (carries over from POC).
 - Mounts a Shadow-DOM-isolated UI shell with floating widgets.
 - Captures user selections in the diff (lines, ranges, files).
@@ -181,7 +181,7 @@ To use the code daemon directly with no review-daemon involvement:
 
 ### Extension ↔ review daemon: localhost HTTP + WebSocket
 
-- Daemon binds 127.0.0.1 on a port read from a config file (default ephemeral, written on startup).
+- Daemon binds 127.0.0.1 on a port read from a config file (default 8765, or a free one if that is taken; written on startup).
 - Token authentication: daemon writes a 256-bit bearer token to `~/.config/libre-cr/token` (mode 0600). Extension gets it by pairing, in its settings page, stores it in `browser.storage.local`. Token is included as `Authorization: Bearer <token>` on every request.
 - Origin recording: the extension origin learned at pairing is persisted for diagnostics only. It is never enforced — the bearer token is the sole request boundary (see the CORS bullet below).
 - CORS: permissive (`*`). The bearer token is the boundary; content-script requests carry the page origin under MV3, so an extension-origin allowlist would block the product.

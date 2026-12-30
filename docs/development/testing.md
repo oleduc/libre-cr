@@ -29,6 +29,7 @@ cargo test -p libre-cr-e2e --test mcp_consumer grep -- --nocapture   # see daemo
 | Unit | `extension/tests/*.test.ts(x)` | vitest + jsdom | the panel, the settings page and the popup, frame parsing, reading each GitHub layout, presentation handlers, storage |
 | Node E2E | `extension/e2e/daemon-roundtrip.test.ts` | vitest (node env) against a spawned real daemon | the extension's `DaemonClient`/`ChatSession` talking to a real `libre-cr-review` over the wire |
 | Browser E2E | `extension/e2e-browser/tests/*.spec.ts` | Playwright + real Chromium with the built extension loaded | content-script attach, pairing and settings, chat panel, docking, looks and theme, moving between PRs, presentation effects — full stack |
+| Firefox | `extension/e2e-firefox/firefox.spec.ts` | the installed Firefox, headless, with a profile of its own | what differs between browsers: loading the panel, reaching the daemon, working on the diff |
 
 ```sh
 cd extension
@@ -38,6 +39,7 @@ pnpm test -- -t "collapse"             # filter by test name
 pnpm test:e2e                          # node E2E (lazily cargo-builds the daemons)
 pnpm test:browser                      # wxt build + playwright (lazily cargo-builds too)
 pnpm test:browser:headed               # same, headed — best way to debug
+pnpm test:firefox                      # wxt build + the installed Firefox (FIREFOX_BIN picks another)
 ```
 
 ## How the spawn-binary harnesses work
@@ -103,7 +105,7 @@ browser; traces and screenshots are retained on failure
 |---|---|---|
 | `rust` | ubuntu, macos, windows | `cargo fmt --check` (ubuntu only) · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo test --workspace --all-features --no-fail-fast` with `RUSTFLAGS=-D warnings` and `LIBRE_CR_E2E_REQUIRED=1` |
 | `extension` | ubuntu | `pnpm install --frozen-lockfile` · `pnpm typecheck` · `pnpm test` |
-| `browser` | ubuntu | Playwright Chromium install · pre-`cargo build` of both daemons (cleaner failure surface) · `pnpm test:e2e` · `pnpm test:browser` with `LIBRE_CR_E2E_REQUIRED=1` |
+| `browser` | ubuntu | Playwright Chromium install · pre-`cargo build` of both daemons (cleaner failure surface) · `pnpm test:e2e` · `pnpm test:browser` · `pnpm test:firefox` with `LIBRE_CR_E2E_REQUIRED=1` |
 
 All jobs block merge. Locally, the pre-PR checklist in
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md) reproduces it.

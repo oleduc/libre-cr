@@ -10,7 +10,7 @@ duplicating them:
 - [User guide](user-guide/README.md) — [installation](user-guide/installation.md), [configuration](user-guide/configuration.md), [daily workflow](user-guide/using.md), [troubleshooting](user-guide/troubleshooting.md)
 - [Developer docs](development/README.md) — [setup](development/setup.md), [testing](development/testing.md) (the authoritative suite/command reference)
 
-Prerequisites for any live tier: `git`, Chrome ≥ 120 (or Firefox ≥ 121), a Rust
+Prerequisites for any live tier: `git`, Chrome ≥ 120 (or Firefox ≥ 140), a Rust
 toolchain (1.95+), and Node 22 or 24 + pnpm. An LLM API key is **only** needed for Tier 3.
 
 ---
@@ -38,6 +38,9 @@ pnpm test:e2e
 # Browser E2E — loads the built extension into real Chromium
 pnpm exec playwright install chromium   # one time
 pnpm test:browser
+
+# The parts that differ, in the Firefox you have installed (its own profile)
+pnpm test:firefox
 ```
 
 `cargo test --workspace` includes the `libre-cr-e2e` crate, which builds and

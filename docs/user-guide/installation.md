@@ -9,7 +9,7 @@ Libre CR has two halves you install: the **binaries** (a wrapper CLI plus two da
 | `git` ≥ 2.0 on PATH | The code daemon shells out to git for `fetch` and `worktree add` | `git --version` |
 | Rust toolchain (1.95+) | Build the binaries from source | `cargo --version` |
 | Node 22 or 24 + pnpm | Build the browser extension | `pnpm --version` |
-| Chrome ≥ 120 **or** Firefox ≥ 121 | Manifest V3 extension | — |
+| Chrome ≥ 120 **or** Firefox ≥ 140 | Runs the extension | — |
 | An LLM: an API key (Anthropic, OpenAI, or any OpenAI-compatible endpoint), a ChatGPT Plus or Pro subscription, or a local Ollama | The review daemon makes the LLM calls | — |
 
 None of these yet? You can still install and smoke-test everything with the built-in [mock provider](configuration.md#mock-provider-mode) — it's the default out of the box.
@@ -58,7 +58,7 @@ libre-cr start
 Notes on what you'll see:
 
 - The supervisor runs **in the foreground** — keep that terminal open (or use your own service manager; OS-level autostart via `--autostart` is a stub for now and just prints guidance).
-- Within a few seconds it prints the daemon's endpoint (e.g. `http://127.0.0.1:54321` — the port is chosen by the OS each start) and the path to the bearer token file.
+- Within a few seconds it prints the daemon's endpoint (`http://127.0.0.1:8765`, unless another program has that port) and the path to the bearer token file.
 - Config lands in `~/.config/libre-cr/`, logs in `~/.local/state/libre-cr/log/`.
 
 `libre-cr stop`, `libre-cr restart`, and `libre-cr status` work from any other terminal.
@@ -74,7 +74,7 @@ pnpm build:firefox      # Firefox → .output/firefox-mv2/
 
 **Chrome:** open `chrome://extensions`, enable *Developer mode* (top-right toggle), click *Load unpacked*, select `extension/.output/chrome-mv3/`.
 
-**Firefox:** open `about:debugging#/runtime/this-firefox`, click *Load Temporary Add-on…*, select the `manifest.json` inside `extension/.output/firefox-mv2/`. (Firefox temporary add-ons are removed on browser restart — reload after restarting.)
+**Firefox:** open `about:debugging#/runtime/this-firefox`, click *Load Temporary Add-on…*, select the `manifest.json` inside `extension/.output/firefox-mv2/`. Firefox removes a temporary add-on, and its pairing, when it closes, so load and pair it again after a restart. Regular Firefox keeps only signed add-ons, and this one isn't published yet.
 
 Until the extension ships on the Web Store / AMO, this unpacked load is the supported path.
 
@@ -89,14 +89,14 @@ libre-cr pair
 This asks the **running** daemon to mint a one-time pairing code, and prints it with the daemon's address:
 
 ```
-Endpoint:     http://127.0.0.1:54321
+Endpoint:     http://127.0.0.1:8765
 Pairing code: 483-291
 ```
 
 Then, in the browser:
 
 1. Open the extension's settings: toolbar icon → *Set up*.
-2. Enter the **endpoint** and the **pairing code**. The pre-filled `http://127.0.0.1:8765` is only a placeholder; your actual port differs.
+2. Enter the **endpoint** and the **pairing code**. The endpoint is pre-filled with the usual one; change it if `libre-cr pair` printed another.
 3. Click *Pair*. The rest of the settings shows up, starting with the [model](configuration.md#picking-a-model). A PR page that was already open carries on by itself.
 
 The code is single-use, expires after 15 minutes, and is only valid while the daemon is running. On success the daemon hands the extension its bearer token, which every later request carries.
@@ -119,7 +119,7 @@ A healthy install looks like:
   ✓ libre-cr-code binary   found at /Users/you/.local/bin/libre-cr-code
   ✓ token file perms       ~/.config/libre-cr/token is 0600
   ✓ endpoint file perms    ~/.config/libre-cr/endpoint is 0600
-  ✓ daemon endpoint        http://127.0.0.1:54321 (ping via `libre-cr status`)
+  ✓ daemon endpoint        http://127.0.0.1:8765 (ping via `libre-cr status`)
   · disk space (worktrees) not measured in this build
 ```
 

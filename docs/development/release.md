@@ -97,7 +97,8 @@ extension↔daemon pairing between minor versions.
    `Cargo.lock` (`cargo check`).
 2. Verify the full gate locally: `cargo fmt --all -- --check && cargo clippy
    --workspace --all-targets -- -D warnings && LIBRE_CR_E2E_REQUIRED=1 cargo
-   test --workspace`, then `pnpm typecheck && pnpm test && pnpm test:browser`
+   test --workspace`, then `pnpm typecheck && pnpm test && pnpm test:browser
+   && pnpm test:firefox`
    in `extension/`.
 3. Tag `v<version>` and push — `release.yml` builds and uploads the
    per-target artifacts.

@@ -25,6 +25,18 @@ const PAGES = {
   // Where the extension looks for the comments the Overview doesn't carry.
   "/foo/bar/pull/3/changes": "changes.html",
 };
+
+/** What our github.com answers for `path`, or null for a 404. */
+export function fixture(path: string): { type: string; body: string } | null {
+  const css = path === "/__fixture__/page.css";
+  const file = css ? "page.css" : PAGES[path as keyof typeof PAGES];
+  if (!file) return null;
+  return {
+    type: `${css ? "text/css" : "text/html"}; charset=utf-8`,
+    body: readFileSync(resolve(FIXTURES, file), "utf8"),
+  };
+}
+
 const at = (path: keyof typeof PAGES) => `https://github.com${path}`;
 
 export const DIFF_PAGES = {
@@ -45,23 +57,9 @@ export const FIXTURE_PR_URL = DIFF_PAGES.changes;
 export async function interceptGithub(context: BrowserContext): Promise<void> {
   await context.route("https://github.com/**", async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/__fixture__/page.css") {
-      const body = readFileSync(resolve(FIXTURES, "page.css"), "utf8");
-      await route.fulfill({
-        status: 200,
-        headers: { "content-type": "text/css; charset=utf-8" },
-        body,
-      });
-      return;
-    }
-    const page = PAGES[url.pathname as keyof typeof PAGES];
+    const page = fixture(url.pathname);
     if (page) {
-      const body = readFileSync(resolve(FIXTURES, page), "utf8");
-      await route.fulfill({
-        status: 200,
-        headers: { "content-type": "text/html; charset=utf-8" },
-        body,
-      });
+      await route.fulfill({ status: 200, contentType: page.type, body: page.body });
       return;
     }
     // Default — return an empty 404 so we don't accidentally touch the

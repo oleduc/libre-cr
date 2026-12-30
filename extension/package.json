@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.config.e2e.ts",
     "test:browser": "wxt build && playwright test --config=playwright.config.ts",
+    "test:firefox": "wxt build --browser firefox && playwright test --config=playwright.firefox.config.ts",
     "test:browser:headed": "wxt build && playwright test --config=playwright.config.ts --headed"
   },
   "dependencies": {

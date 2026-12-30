@@ -83,7 +83,7 @@ Standard Web Store / Add-ons install. The extension is independent of the binari
 ```
 $ libre-cr start
 libre-cr v0.1.0
-  ✓ libre-cr-review started (PID 4012) on http://127.0.0.1:54321
+  ✓ libre-cr-review started (PID 4012) on http://127.0.0.1:8765
   ✓ libre-cr-code  started (PID 4013) via stdio
   ✓ token written to ~/.config/libre-cr/token (mode 0600)
   ✓ endpoint written to ~/.config/libre-cr/endpoint
@@ -102,7 +102,7 @@ The pairing dance described in `04-review-daemon.md` and `05-browser-extension.m
 
 ## Wrapper CLI Surface
 
-The port shown is illustrative: the default is an **ephemeral** port (`port = 0`), so it differs per run unless `[server] port` is pinned. The endpoint file is the authority, and `start` removes any stale one before spawning so the banner cannot report a dead port.
+The port is 8765 unless another program has it or `[server] port` says otherwise. The endpoint file is the authority, and `start` removes any stale one before spawning so the banner cannot report a dead port.
 
 ```
 libre-cr start [--autostart]      Start both daemons (idempotent); --autostart only prints a notice today
@@ -296,7 +296,7 @@ Release on a tag push. Homebrew / Scoop formulas auto-bumped from the release ma
 |---|---|---|
 | `git` (CLI) | Required | Code daemon uses git for `fetch` and `worktree add` |
 | Specific LSPs (`rust-analyzer`, `gopls`, …) | Phase C, optional | Code daemon detects and uses if present |
-| A modern browser (Chrome ≥ 120, Firefox ≥ 121) | Required for extension | Manifest V3 |
+| A modern browser (Chrome ≥ 120, Firefox ≥ 140) | Required for extension | Manifest V3 in Chrome, V2 in Firefox; 140 is the first Firefox that asks for consent to send data |
 | LLM API key (Anthropic / OpenAI / compatible) | Required at runtime | Daemon makes the calls |
 
 We do not bundle any of these. `libre-cr doctor` checks for git and warns clearly if it's missing.

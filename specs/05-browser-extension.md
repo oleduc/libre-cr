@@ -34,7 +34,7 @@ These elements ported as-is or with minor edits:
 
 ## Tech Stack
 
-Same as POC: WXT + React + TypeScript. Manifest V3. Anthropic SDK (and friends) are gone; what remains is HTTP + WebSocket + JSON.
+Same as POC: WXT + React + TypeScript. Manifest V3 in Chrome, V2 in Firefox (WXT's default there). Anthropic SDK (and friends) are gone; what remains is HTTP + WebSocket + JSON.
 
 The panel is built on shadcn/ui (Base UI underneath) and Tailwind, compiled into one stylesheet inside its shadow root. Two things need care there. `@property` rules don't count inside a shadow root, so the mount copies them to the document. Pop-ups default to `document.body`, so ours get a container inside the root. The panel takes its colours from GitHub's own CSS variables when they are on the page and has fixed light and dark values otherwise.
 

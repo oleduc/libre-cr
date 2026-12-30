@@ -496,6 +496,18 @@ longer has to know that to find them.
 |---|---|---|---|
 | `04` § Sessions, `07` § Conversation Lifetime | A conversation only goes with its session | `DELETE /v1/sessions/:id/messages`, and a menu item that asks first. Notes stay | Added |
 
+## 2026-12-30 — a port that stays
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `02`, `04`, `08` § port | A free port on every start, so every browser had to be paired again after a restart | 8765, or a free port when another program has it | Changed |
+
+## 2026-12-30 — Firefox
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `02`, `05`, `08` | Firefox 121 and Manifest V3, never tried | Firefox 140 and Manifest V2, with an automated test | Changed |
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

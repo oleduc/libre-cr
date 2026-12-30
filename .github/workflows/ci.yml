@@ -106,3 +106,7 @@ jobs:
         working-directory: extension
       - run: pnpm test:browser
         working-directory: extension
+      # Uses the Firefox that comes with the runner.
+      - run: pnpm test:firefox
+        if: ${{ !cancelled() }}
+        working-directory: extension
