@@ -99,6 +99,25 @@ pub struct PairRedeemResponse {
     pub extension_origin: String,
 }
 
+/// One entry in `GET /v1/browsers`. Times are epoch milliseconds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairedBrowser {
+    pub id: i64,
+    /// Such as "Firefox on macOS".
+    pub name: String,
+    /// `None` on the one entry for every browser that paired before each got a
+    /// token of its own.
+    pub paired_at: Option<i64>,
+    /// To the minute.
+    pub last_active_at: i64,
+}
+
+/// `GET /v1/browsers`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrowsersResponse {
+    pub browsers: Vec<PairedBrowser>,
+}
+
 /// One hit in `GET /v1/search`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchHit {

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::Utc;
-use tokio::io::{AsyncBufReadExt, AsyncSeekExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 use crate::paths;
 
@@ -66,50 +66,99 @@ pub async fn tail(files: &[PathBuf], lines: usize, follow: bool) -> Result<()> {
         return Ok(());
     }
 
-    // Follow mode: open each file at EOF and poll for new bytes.
-    let mut readers = Vec::new();
-    for f in files {
-        // Touch the file so we have something to follow even on first run.
-        if !f.exists() {
-            if let Some(parent) = f.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            tokio::fs::File::create(f).await?;
+    let mut follower = Follower::at_end(files);
+    loop {
+        for (index, line) in follower.poll().await {
+            let label = files[index]
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("?");
+            println!("[{label}] {line}");
         }
-        let mut file = tokio::fs::File::open(f).await?;
-        file.seek(std::io::SeekFrom::End(0)).await?;
-        let label = f
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("?")
-            .to_string();
-        readers.push((label, BufReader::new(file)));
+        tokio::time::sleep(FOLLOW_INTERVAL).await;
+    }
+}
+
+/// How often a followed log is checked for new lines.
+pub const FOLLOW_INTERVAL: Duration = Duration::from_millis(200);
+
+/// Reads the lines added to a set of files, whether or not they exist yet.
+pub struct Follower {
+    files: Vec<Followed>,
+}
+
+struct Followed {
+    path: PathBuf,
+    offset: u64,
+    /// The start of a line whose end hasn't been written yet.
+    partial: Vec<u8>,
+}
+
+impl Follower {
+    /// Follow `files` from where they end now.
+    pub fn at_end(files: &[PathBuf]) -> Self {
+        let files = files
+            .iter()
+            .map(|path| Followed {
+                path: path.clone(),
+                offset: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+                partial: Vec::new(),
+            })
+            .collect();
+        Self { files }
     }
 
-    loop {
-        let mut any = false;
-        for (label, reader) in &mut readers {
-            let mut line = String::new();
-            let n = reader.read_line(&mut line).await.unwrap_or(0);
-            if n > 0 {
-                any = true;
-                let trimmed = line.trim_end_matches('\n');
-                println!("[{label}] {trimmed}");
-            }
+    /// The complete lines added since the last call, each with the index of
+    /// its file.
+    pub async fn poll(&mut self) -> Vec<(usize, String)> {
+        let mut lines = Vec::new();
+        for (index, file) in self.files.iter_mut().enumerate() {
+            // A file that can't be read now may be readable next time.
+            let added = file.read_added().await.unwrap_or_default();
+            lines.extend(added.into_iter().map(|line| (index, line)));
         }
-        if !any {
-            tokio::time::sleep(Duration::from_millis(200)).await;
+        lines
+    }
+}
+
+impl Followed {
+    async fn read_added(&mut self) -> std::io::Result<Vec<String>> {
+        let len = match tokio::fs::metadata(&self.path).await {
+            Ok(meta) => meta.len(),
+            Err(_) => 0,
+        };
+        if len < self.offset {
+            // Emptied or deleted, which is how these logs get cleaned up.
+            self.offset = 0;
+            self.partial.clear();
         }
+        if len == self.offset {
+            return Ok(Vec::new());
+        }
+        let mut file = tokio::fs::File::open(&self.path).await?;
+        file.seek(std::io::SeekFrom::Start(self.offset)).await?;
+        let read = file.read_to_end(&mut self.partial).await?;
+        self.offset += read as u64;
+        let Some(end) = self.partial.iter().rposition(|b| *b == b'\n') else {
+            return Ok(Vec::new());
+        };
+        let rest = self.partial.split_off(end + 1);
+        let complete = std::mem::replace(&mut self.partial, rest);
+        Ok(String::from_utf8_lossy(&complete)
+            .lines()
+            .map(str::to_string)
+            .collect())
     }
 }
 
 /// Read the last `n` lines of a file. Cheap, naive implementation: read the
 /// whole file. Log files are size-bounded by retention so this is fine.
-async fn read_last_lines(path: &Path, n: usize) -> Result<Vec<String>> {
+pub async fn read_last_lines(path: &Path, n: usize) -> Result<Vec<String>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let data = tokio::fs::read_to_string(path).await?;
+    let data = tokio::fs::read(path).await?;
+    let data = String::from_utf8_lossy(&data);
     let lines: VecDeque<&str> = data.lines().collect();
     let skip = lines.len().saturating_sub(n);
     Ok(lines.iter().skip(skip).map(|s| s.to_string()).collect())
@@ -141,10 +190,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_last_lines_on_missing_file() {
+    pub async fn read_last_lines_on_missing_file() {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("nope.log");
         let last = read_last_lines(&f, 10).await.unwrap();
         assert!(last.is_empty());
+    }
+
+    #[tokio::test]
+    async fn follower_returns_only_complete_new_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old.log");
+        let late = dir.path().join("late.log");
+        std::fs::write(&old, "before\n").unwrap();
+        let mut follower = Follower::at_end(&[old.clone(), late.clone()]);
+        assert!(follower.poll().await.is_empty(), "nothing is new yet");
+
+        std::fs::write(&old, "before\none\ntw").unwrap();
+        assert_eq!(follower.poll().await, [(0, "one".to_string())]);
+
+        std::fs::write(&old, "before\none\ntwo\n").unwrap();
+        std::fs::write(&late, "created later\n").unwrap();
+        assert_eq!(
+            follower.poll().await,
+            [(0, "two".to_string()), (1, "created later".to_string())]
+        );
+    }
+
+    #[tokio::test]
+    async fn follower_starts_over_when_a_file_is_emptied() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("a.log");
+        std::fs::write(&f, "a long line that is about to go\n").unwrap();
+        let mut follower = Follower::at_end(std::slice::from_ref(&f));
+        std::fs::write(&f, "fresh\n").unwrap();
+        assert_eq!(follower.poll().await, [(0, "fresh".to_string())]);
     }
 }

@@ -1,11 +1,18 @@
-//! Bearer-token + origin auth middleware.
+//! Bearer-token auth: the daemon's own token, or the one a browser got when it
+//! paired.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 
 use axum::{
     extract::State,
-    http::{HeaderMap, Request, StatusCode},
+    http::{HeaderMap, Request},
     middleware::Next,
     response::Response,
 };
+use base64::Engine;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::error::Error;
@@ -16,7 +23,7 @@ const SKIP_AUTH_PATHS: &[&str] = &["/v1/health", "/v1/pair"];
 
 pub async fn auth_middleware(
     State(state): State<AppState>,
-    req: Request<axum::body::Body>,
+    mut req: Request<axum::body::Body>,
     next: Next,
 ) -> std::result::Result<Response, Error> {
     let path = req.uri().path().to_string();
@@ -30,45 +37,137 @@ pub async fn auth_middleware(
         .get("upgrade")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
-    check_token(headers, query, is_ws_upgrade, &state.token).map_err(|_| Error::Unauthorized)?;
+    let presented = presented_token(headers, query, is_ws_upgrade).ok_or(Error::Unauthorized)?;
+    let caller = if tokens_eq(&presented, &state.token.get()) {
+        // The CLI uses this token too, and is no browser.
+        if user_agent(headers).starts_with("Mozilla/") {
+            state.store.shared_token_active().await?;
+        }
+        Caller::Daemon(presented)
+    } else {
+        let hash = token_hash(&presented);
+        if !state.store.browser_active(&hash).await? {
+            return Err(Error::Unauthorized);
+        }
+        Caller::Browser(hash)
+    };
+    req.extensions_mut().insert(caller);
     Ok(next.run(req).await)
 }
 
-/// Token check. Header `Authorization: Bearer <t>` is the default. For WebSocket
-/// upgrades a `?token=<t>` query-string fallback is also accepted, because the
-/// browser `WebSocket` constructor doesn't expose request headers — see
-/// `specs/05-browser-extension.md` § Transport from a Content Script.
-fn check_token(
-    headers: &HeaderMap,
-    query: &str,
-    is_ws_upgrade: bool,
-    expected: &str,
-) -> std::result::Result<(), StatusCode> {
-    if expected.is_empty() {
-        return Err(StatusCode::UNAUTHORIZED);
+/// Whose token a request came with. Every request that needs one has this.
+#[derive(Clone)]
+pub enum Caller {
+    /// The daemon's own token, itself.
+    Daemon(String),
+    /// A paired browser's, by its hash.
+    Browser(String),
+}
+
+impl Caller {
+    /// Whether that token still works. For a connection that stays open, as a
+    /// browser can be unpaired in the meantime.
+    pub async fn still_allowed(&self, state: &AppState) -> Result<bool, Error> {
+        match self {
+            Self::Daemon(token) => Ok(tokens_eq(token, &state.token.get())),
+            Self::Browser(hash) => state.store.browser_active(hash).await,
+        }
     }
+}
+
+/// The daemon's own token, which the CLI reads from a file.
+#[derive(Clone)]
+pub struct DaemonToken {
+    current: Arc<RwLock<String>>,
+    /// `None` in tests that keep it in memory.
+    file: Option<PathBuf>,
+}
+
+impl DaemonToken {
+    pub fn new(token: String, file: Option<PathBuf>) -> Self {
+        Self {
+            current: Arc::new(RwLock::new(token)),
+            file,
+        }
+    }
+
+    pub fn get(&self) -> String {
+        self.current.read().expect("token lock poisoned").clone()
+    }
+
+    /// Replace the token, which shuts out everyone who has the old one.
+    pub fn replace(&self) -> std::io::Result<()> {
+        let token = new_token();
+        let mut current = self.current.write().expect("token lock poisoned");
+        if let Some(file) = &self.file {
+            write_private(file, &token)?;
+        }
+        *current = token;
+        Ok(())
+    }
+}
+
+/// Replace a file with one that only its owner can read. Leaves it as it was
+/// when that fails.
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut new = path.as_os_str().to_owned();
+    new.push(".tmp");
+    let new = PathBuf::from(new);
+    // Left by a crash, it could have any mode.
+    let _ = std::fs::remove_file(&new);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options
+        .open(&new)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&new, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    written
+}
+
+/// 32 random bytes, as text that is safe in a URL.
+pub fn new_token() -> String {
+    let mut buf = [0u8; 32];
+    rand::fill(&mut buf);
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf)
+}
+
+/// What is stored of a browser's token. A plain hash will do: the token is
+/// random, so there is nothing to guess.
+pub fn token_hash(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+pub fn user_agent(headers: &HeaderMap) -> &str {
+    headers
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+}
+
+/// The token a request came with. Header `Authorization: Bearer <t>` is the
+/// default. For WebSocket upgrades a `?token=<t>` query-string fallback is also
+/// accepted, because the browser `WebSocket` constructor doesn't expose request
+/// headers — see `specs/05-browser-extension.md` § Transport from a Content
+/// Script.
+fn presented_token(headers: &HeaderMap, query: &str, is_ws_upgrade: bool) -> Option<String> {
     let auth = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let prefix = "Bearer ";
-    if let Some(presented) = auth.strip_prefix(prefix) {
-        return if tokens_eq(presented, expected) {
-            Ok(())
-        } else {
-            Err(StatusCode::UNAUTHORIZED)
-        };
-    }
-    if is_ws_upgrade {
-        if let Some(t) = token_from_query(query) {
-            return if tokens_eq(&t, expected) {
-                Ok(())
-            } else {
-                Err(StatusCode::UNAUTHORIZED)
-            };
-        }
-    }
-    Err(StatusCode::UNAUTHORIZED)
+    let token = match auth.strip_prefix("Bearer ") {
+        Some(token) => Some(token.to_string()),
+        None if is_ws_upgrade => token_from_query(query),
+        None => None,
+    };
+    token.filter(|t| !t.is_empty())
 }
 
 /// Constant-time bearer-token comparison. Rejects on length mismatch in
@@ -99,30 +198,54 @@ mod tests {
     use axum::http::HeaderValue;
 
     #[test]
-    fn header_token_required() {
+    fn the_token_comes_from_the_header() {
         let mut h = HeaderMap::new();
-        assert!(check_token(&h, "", false, "abc").is_err());
+        assert_eq!(presented_token(&h, "", false), None);
         h.insert("authorization", HeaderValue::from_static("Bearer abc"));
-        assert!(check_token(&h, "", false, "abc").is_ok());
-        h.insert("authorization", HeaderValue::from_static("Bearer wrong"));
-        assert!(check_token(&h, "", false, "abc").is_err());
+        assert_eq!(presented_token(&h, "", false).as_deref(), Some("abc"));
+        h.insert("authorization", HeaderValue::from_static("Bearer "));
+        assert_eq!(presented_token(&h, "", false), None, "empty is no token");
     }
 
     #[test]
-    fn ws_upgrade_accepts_query_token() {
+    fn only_a_ws_upgrade_may_put_it_in_the_query() {
         let h = HeaderMap::new();
-        // No Authorization header, but Upgrade: websocket and matching query.
-        assert!(check_token(&h, "token=abc", true, "abc").is_ok());
-        assert!(check_token(&h, "token=wrong", true, "abc").is_err());
-        // Without the upgrade flag, query is ignored.
-        assert!(check_token(&h, "token=abc", false, "abc").is_err());
+        assert_eq!(
+            presented_token(&h, "token=abc", true).as_deref(),
+            Some("abc")
+        );
+        assert_eq!(presented_token(&h, "token=abc", false), None);
+        assert_eq!(presented_token(&h, "token=", true), None);
     }
 
     #[test]
-    fn empty_expected_token_always_rejects() {
-        let h = HeaderMap::new();
-        assert!(check_token(&h, "", false, "").is_err());
-        assert!(check_token(&h, "token=anything", true, "").is_err());
+    fn a_replaced_token_is_written_for_the_cli() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("token");
+        std::fs::write(&file, "old").unwrap();
+        let token = DaemonToken::new("old".into(), Some(file.clone()));
+        token.replace().unwrap();
+        assert_ne!(token.get(), "old");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), token.get());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn a_token_that_cannot_be_written_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("token");
+        std::fs::write(&file, "old").unwrap();
+        // In the way of the new file.
+        std::fs::create_dir(dir.path().join("token.tmp")).unwrap();
+        let token = DaemonToken::new("old".into(), Some(file.clone()));
+        assert!(token.replace().is_err());
+        assert_eq!(token.get(), "old");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
     }
 
     #[test]

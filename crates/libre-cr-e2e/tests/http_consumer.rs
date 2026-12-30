@@ -278,7 +278,15 @@ async fn pair_issue_then_redeem() {
         resp.status()
     );
     let body: Value = resp.json().await.unwrap();
-    assert_eq!(body["token"], d.token);
+    let token = body["token"].as_str().unwrap();
+    assert_ne!(token, d.token, "a browser gets a token of its own");
+    let resp = c
+        .get(d.url("/v1/sessions"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
 }
 
 #[tokio::test]

@@ -61,6 +61,16 @@ test("menus and dialogs open inside the panel, styled, and close with Escape", a
   await expect(root.getByTestId("panel")).toBeVisible();
 });
 
+test("a tooltip takes the width its text needs", async () => {
+  await page.goto(FIXTURE_PR_URL);
+  const root = page.locator("#libre-cr-root");
+  await root.getByTestId("launcher").click();
+  await root.getByTestId("open-export").hover();
+  const tip = root.locator('[data-slot="tooltip-content"]');
+  await expect(tip).toHaveText("Export review draft");
+  expect((await tip.boundingBox())!.height).toBeLessThan(35); // one line
+});
+
 test("the panel follows GitHub's theme", async () => {
   await page.goto(FIXTURE_PR_URL);
   const root = page.locator("#libre-cr-root");

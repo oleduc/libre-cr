@@ -29,9 +29,12 @@ serde_json = { workspace = true }
 chrono = { workspace = true }
 reqwest = { workspace = true }
 nu-ansi-term = "0.50"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+serde = { workspace = true }
+unicode-width = "0.2"
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", features = ["signal", "process"] }
+nix = { version = "0.32", features = ["signal", "process", "term"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading"] }

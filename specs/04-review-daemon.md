@@ -15,13 +15,13 @@ If `libre-cr-code` is "an MCP server for any repo," `libre-cr-review` is "the as
   2. Generate bearer token if missing; write to `~/.config/libre-cr/token` (mode 0600).
   3. Open SQLite DB; run migrations.
   4. Spawn child `libre-cr-code` as MCP-over-stdio (or connect to configured external instance).
-  5. Bind HTTP listener on configured `127.0.0.1:<port>`. Default: ephemeral port; resolved port written to `~/.config/libre-cr/endpoint` for the extension to read.
+  5. Bind HTTP listener on configured `127.0.0.1:<port>`. Default: 8765, so that paired browsers keep working across restarts, or a free port if another program has it. The resolved port is written to `~/.config/libre-cr/endpoint` for the extension to read.
   6. If MCP server is enabled, set up stdio/SSE MCP handlers.
 - On shutdown: drain in-flight requests, gracefully close MCP child, flush SQLite. **Not built** — the daemon installs no signal handler, so `run_serve` simply awaits the server task and a `SIGTERM` ends the process abruptly. Per-connection cancellation *is* implemented (a client disconnect persists the partial turn); what is missing is process-level draining. Future work — the supervisor's graceful stop gives the daemon 5 s before `SIGKILL`, which it currently spends doing nothing.
 
 ## HTTP / WebSocket API (Extension Transport)
 
-All endpoints except `POST /v1/pair` (code redemption — how the extension obtains a token; rate-limited) and `GET /v1/health` require `Authorization: Bearer <token>`. CORS is permissive (`*`): the bearer token is the security boundary, and a content script's requests carry the page origin (`https://github.com`), not the extension's, so an origin allowlist cannot work. All responses are JSON unless noted.
+All endpoints except `POST /v1/pair` (code redemption — how the extension obtains a token; rate-limited) and `GET /v1/health` require `Authorization: Bearer <token>`. That is either the daemon's own token, which the CLI reads from its file, or the one a browser got when it paired. CORS is permissive (`*`): the bearer token is the security boundary, and a content script's requests carry the page origin (`https://github.com`), not the extension's, so an origin allowlist cannot work. All responses are JSON unless noted.
 
 ### Sessions
 
@@ -62,7 +62,7 @@ ChatMessage {
 Parts are in the order they happened, so an answer's text and its tool calls interleave. Context belongs to the message it was sent with and stays there: a later message about other code does not change what an earlier one was about. Notes are part of the timeline and never reach the model. `preview` is the first 2,000 characters of a tool result; the daemon stores all of it.
 
 - **`WS /v1/sessions/:id/chat`**
-  One connection carries one message and its answer. A session answers one message at a time; a second connection meanwhile gets a `409`.
+  One connection carries one message and its answer. A session answers one message at a time; a second connection meanwhile gets a `409`. The token is checked again when the message arrives, because the browser may have been unpaired since it connected.
 
   Client → server:
   ```
@@ -126,7 +126,12 @@ Parts are in the order they happened, so an answer's text and its tool calls int
 ### Pairing
 
 - **`POST /v1/pair/issue`** — token-authenticated issuer for one-time pairing codes. Body: `{ ttl_seconds?: number }` (clamped to 30 s … 15 min, default 300 s). Returns `{ code, expires_at_epoch_ms }`. The wrapper's `libre-cr pair` (and `libre-cr-review pair`) call this so codes land in the *running* daemon's pairing store — issuing a code locally in a CLI is meaningless, since the extension redeems against the daemon. The requested TTL is actually applied to the stored code, not merely echoed.
-- **`POST /v1/pair`** — redeem a pairing code (no bearer token; this is how the extension obtains one). Body: `{ code, extension_origin? }`. Per-code TTL is enforced and failed attempts are rate-limited per source IP (a `429` with `Retry-After` after too many failures in a window). On success returns `{ token, extension_origin }`; a supplied `extension_origin` is persisted to `review.toml` and applied to the live CORS allowlist immediately (no restart).
+- **`POST /v1/pair`** — redeem a pairing code (no bearer token; this is how the extension obtains one). Body: `{ code, extension_origin? }`. Per-code TTL is enforced and failed attempts are rate-limited per source IP (a `429` with `Retry-After` after too many failures in a window). On success returns `{ token, extension_origin }`. The token is new, and this browser's only; the daemon keeps its hash. A supplied `extension_origin` is persisted to `review.toml`, for diagnostics.
+- **`GET /v1/browsers`** → `{ browsers: [{ id, name, paired_at, last_active_at }] }`, most recently active first. `name` comes from the `User-Agent` of the pairing request ("Firefox on macOS"). `last_active_at` is kept to the minute. Pairing again from the same `moz-extension://` origin replaces the old entry, since that origin belongs to one Firefox profile; Chrome's is the same everywhere, so there every pairing is an entry.
+- **`DELETE /v1/browsers/:id`** — makes that browser's token invalid.
+- **`DELETE /v1/browsers/self`** — the same for the browser that asks. The extension's *Unpair* calls it, without waiting for the answer.
+
+Browsers that paired before each got its own token still use the daemon's. They show as one entry with `paired_at: null`, created when one of them makes a request (told from the CLI by its `User-Agent`). Deleting that entry replaces the daemon's token, in memory and in its file, which shuts all of them out and leaves the others alone. `self` does nothing for them.
 
 ### Search and verbs
 
@@ -700,6 +705,15 @@ CREATE TABLE tool_traces (
   UNIQUE (turn_id, ordinal)
 );
 
+CREATE TABLE browsers (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash      TEXT NOT NULL UNIQUE,     -- SHA-256; the token itself is not kept
+  name            TEXT NOT NULL,
+  origin          TEXT NOT NULL,
+  paired_at       INTEGER,                  -- null: every browser on the daemon's own token
+  last_active_at  INTEGER NOT NULL
+);
+
 CREATE VIRTUAL TABLE turns_fts USING fts5(
   question, answer, user_content,
   content='turns', content_rowid='rowid'
@@ -717,7 +731,7 @@ Config file: `~/.config/libre-cr/review.toml`.
 ```toml
 [server]
 bind = "127.0.0.1"
-port = 0                       # 0 = ephemeral; resolved port written to endpoint file
+port = 8765                    # 0 = a free one per start; resolved port written to endpoint file
 endpoint_file = "~/.config/libre-cr/endpoint"
 token_file = "~/.config/libre-cr/token"
 extension_origin = ""          # written by extension on first-run pairing; informational only

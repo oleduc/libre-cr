@@ -11,7 +11,7 @@ use std::sync::Arc;
 use libre_cr_review::config::{Config, ScriptedEvent};
 use libre_cr_review::pairing::PairingStore;
 use libre_cr_review::provider::{MockProvider, Provider, StreamEvent};
-use libre_cr_review::server::{serve, AppStateBuilder, ConfigStore, ListenInfo};
+use libre_cr_review::server::{serve, AppState, AppStateBuilder, ConfigStore, ListenInfo};
 use libre_cr_review::storage::{InstallKey, Store, ToolTrace, Turn, TurnKind, TurnStatus};
 use libre_cr_review::tools::code_daemon::{CodeDaemonClient, MockCodeDaemonClient};
 
@@ -108,6 +108,40 @@ pub async fn start_server_with_code_daemon(code_daemon: Arc<dyn CodeDaemonClient
     serve_with(Config::default(), provider, None, code_daemon).await
 }
 
+/// Start a server on `bind`, for tests about the port itself.
+pub async fn serve_on(bind: SocketAddr) -> libre_cr_review::error::Result<ListenInfo> {
+    let state = build_state(
+        Store::open_in_memory().unwrap(),
+        Config::default(),
+        Arc::new(MockProvider::new(vec![])),
+        None,
+        Arc::new(MockCodeDaemonClient),
+    );
+    serve(state, bind).await
+}
+
+fn build_state(
+    store: Store,
+    cfg: Config,
+    provider: Arc<dyn Provider>,
+    config_path: Option<std::path::PathBuf>,
+    code_daemon: Arc<dyn CodeDaemonClient>,
+) -> AppState {
+    AppStateBuilder {
+        store,
+        config: ConfigStore::new(cfg),
+        provider,
+        code_daemon,
+        token: "test-token".into(),
+        token_file: None,
+        extension_origin: String::new(),
+        install_key: Arc::new(InstallKey::from_bytes([0u8; 32])),
+        health_hook: None,
+        config_path,
+    }
+    .build()
+}
+
 async fn serve_with(
     cfg: Config,
     provider: Arc<dyn Provider>,
@@ -115,19 +149,7 @@ async fn serve_with(
     code_daemon: Arc<dyn CodeDaemonClient>,
 ) -> Harness {
     let store = Store::open_in_memory().unwrap();
-    let install_key = Arc::new(InstallKey::from_bytes([0u8; 32]));
-    let state = AppStateBuilder {
-        store: store.clone(),
-        config: ConfigStore::new(cfg),
-        provider,
-        code_daemon,
-        token: "test-token".into(),
-        extension_origin: String::new(),
-        install_key,
-        health_hook: None,
-        config_path,
-    }
-    .build();
+    let state = build_state(store.clone(), cfg, provider, config_path, code_daemon);
     let pairing = state.pairing.clone();
     let bind: SocketAddr = "127.0.0.1:0".parse().unwrap();
     let ListenInfo { addr, task } = serve(state, bind).await.unwrap();

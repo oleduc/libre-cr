@@ -9,6 +9,7 @@ use axum::{
         Path, State, WebSocketUpgrade,
     },
     response::Response,
+    Extension,
 };
 use futures::{
     stream::{SplitSink, SplitStream},
@@ -27,6 +28,7 @@ use crate::tools::presentation::{
 };
 use crate::tools::ToolRouter;
 
+use super::auth::Caller;
 use super::state::{AppState, BusySessions};
 
 /// RAII claim on a session's single-flight answer slot (N4). The claim is a
@@ -64,6 +66,7 @@ impl Drop for BusyGuard {
 pub async fn ws_chat_handler(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
+    Extension(caller): Extension<Caller>,
     ws: WebSocketUpgrade,
 ) -> std::result::Result<Response, Error> {
     let Some(guard) = BusyGuard::try_claim(&state.busy_sessions, &session_id) else {
@@ -74,7 +77,7 @@ pub async fn ws_chat_handler(
     // The guard moves into the upgrade future: if the upgrade never
     // completes, axum drops the future (and the guard) instead of running
     // it — the slot is still released.
-    Ok(ws.on_upgrade(move |socket| handle_ws(state, session_id, socket, guard)))
+    Ok(ws.on_upgrade(move |socket| handle_ws(state, session_id, caller, socket, guard)))
 }
 
 type WsReader = SplitStream<WebSocket>;
@@ -127,14 +130,20 @@ impl FrameOut for WsPresentationOut {
     }
 }
 
-async fn handle_ws(state: AppState, session_id: String, ws: WebSocket, guard: BusyGuard) {
+async fn handle_ws(
+    state: AppState,
+    session_id: String,
+    caller: Caller,
+    ws: WebSocket,
+    guard: BusyGuard,
+) {
     let (writer, reader) = ws.split();
     let writer: WsSink = Arc::new(Mutex::new(writer));
     let sink = WebSocketFrameSink {
         sink: writer.clone(),
         slot: std::sync::Mutex::new(Some(guard)),
     };
-    if let Err(e) = answer(state, session_id, reader, writer.clone(), &sink).await {
+    if let Err(e) = answer(state, session_id, caller, reader, writer.clone(), &sink).await {
         tracing::warn!(error = %e, "no answer");
         let _ = sink.error(&e.to_string(), false).await;
     }
@@ -194,6 +203,7 @@ fn turn_input(parts: Vec<MessagePart>, action: Option<String>) -> Result<TurnInp
 async fn answer(
     state: AppState,
     session_id: String,
+    caller: Caller,
     mut reader: WsReader,
     writer: WsSink,
     sink: &WebSocketFrameSink,
@@ -201,6 +211,10 @@ async fn answer(
     let first = next_text(&mut reader)
         .await
         .ok_or_else(|| Error::Validation("closed before a message was sent".into()))?;
+    // The browser may have been unpaired since it connected.
+    if !caller.still_allowed(&state).await? {
+        return Err(Error::Unauthorized);
+    }
     let ClientFrame::Message {
         parts,
         action,

@@ -34,7 +34,7 @@ These elements ported as-is or with minor edits:
 
 ## Tech Stack
 
-Same as POC: WXT + React + TypeScript. Manifest V3. Anthropic SDK (and friends) are gone; what remains is HTTP + WebSocket + JSON.
+Same as POC: WXT + React + TypeScript. Manifest V3 in Chrome, V2 in Firefox (WXT's default there). Anthropic SDK (and friends) are gone; what remains is HTTP + WebSocket + JSON.
 
 The panel is built on shadcn/ui (Base UI underneath) and Tailwind, compiled into one stylesheet inside its shadow root. Two things need care there. `@property` rules don't count inside a shadow root, so the mount copies them to the document. Pop-ups default to `document.body`, so ours get a container inside the root. The panel takes its colours from GitHub's own CSS variables when they are on the page and has fixed light and dark values otherwise.
 
@@ -85,7 +85,7 @@ The daemon's CORS is `*`; the bearer token is the security boundary. The browser
 4. The user runs `libre-cr pair`, which prints the daemon's endpoint and a
    one-time code, and enters both.
 5. The extension POSTs the code to <endpoint>/v1/pair. The daemon answers with
-   the bearer token and records the extension's origin.
+   a token for this browser and lists it among the paired ones.
 6. The extension stores endpoint + token in browser.storage.local.
 7. The open panel notices the pairing and carries on, without a reload.
 ```

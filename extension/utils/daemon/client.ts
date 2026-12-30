@@ -304,6 +304,11 @@ export class DaemonClient {
     return this.request("POST", "/v1/pair", { code, extension_origin });
   }
 
+  /** Tell the daemon that this browser gives up its token. */
+  unpair(): Promise<void> {
+    return this.request("DELETE", "/v1/browsers/self");
+  }
+
   getVerbs(): Promise<VerbDescriptor[]> {
     return this.request("GET", "/v1/verbs");
   }

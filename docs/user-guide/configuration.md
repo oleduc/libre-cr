@@ -93,7 +93,7 @@ In the settings page: *Anthropic*, your `sk-ant-…` key, and a model from the l
 | Field | Default | Meaning |
 |---|---|---|
 | `bind` | `"127.0.0.1"` | Bind address. Loopback only by default; change it and you own the network ACLs |
-| `port` | `0` | `0` = OS-assigned ephemeral port each start (recorded in the endpoint file). Set a fixed port if you prefer stability |
+| `port` | `8765` | If another program has 8765, the daemon takes a free port instead and says so in its log. Any other port you set must be free. `0` picks a free port on every start, and each browser must then be paired again. The endpoint file has the current one |
 | `endpoint_file` | `"~/.config/libre-cr/endpoint"` | Where the daemon writes its URL |
 | `token_file` | `"~/.config/libre-cr/token"` | Where the bearer token lives |
 | `install_key_file` | `"~/.config/libre-cr/install_key"` | Key used to encrypt `api_key_enc` |

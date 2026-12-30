@@ -1,7 +1,7 @@
 // Pairing helpers.
 
 import { DaemonClient } from "./client";
-import { setDaemonAuth } from "./storage";
+import { clearDaemonAuth, getDaemonAuth, setDaemonAuth } from "./storage";
 
 export interface PairInputs {
   endpoint: string;
@@ -29,6 +29,16 @@ export async function pairWithDaemon(inputs: PairInputs): Promise<PairResult> {
   };
   await setDaemonAuth(result);
   return result;
+}
+
+/**
+ * Forget the daemon, and have it forget this browser. That second part is not
+ * waited for: a daemon that is stopped must not keep a browser paired.
+ */
+export async function unpairFromDaemon(): Promise<void> {
+  const auth = await getDaemonAuth();
+  await clearDaemonAuth();
+  if (auth) void new DaemonClient(auth).unpair().catch(() => {});
 }
 
 /** The extension's own origin (e.g. `chrome-extension://abcd...`). */

@@ -4,8 +4,13 @@ import { CircleAlertIcon } from "lucide-react";
 import { Callout } from "@/components/Callout";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { getExtensionOrigin, pairWithDaemon, parsePairDeepLink } from "../../utils/daemon/pairing";
-import { clearDaemonAuth, getDaemonAuth } from "../../utils/daemon/storage";
+import {
+  getExtensionOrigin,
+  pairWithDaemon,
+  parsePairDeepLink,
+  unpairFromDaemon,
+} from "../../utils/daemon/pairing";
+import { getDaemonAuth } from "../../utils/daemon/storage";
 import type { Daemon } from "../../utils/daemon/use-daemon";
 import { Prose, Section, StatusDot, TextField } from "./fields";
 
@@ -48,7 +53,7 @@ export function Connection({
           <Button
             variant="ghost"
             className="text-muted-foreground"
-            onClick={() => void clearDaemonAuth().then(refresh)}
+            onClick={() => void unpairFromDaemon().then(refresh)}
           >
             Unpair
           </Button>

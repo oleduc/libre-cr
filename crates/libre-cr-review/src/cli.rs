@@ -4,7 +4,6 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use base64::Engine;
 use clap::{Parser, Subcommand};
 use tracing::info;
 
@@ -12,7 +11,7 @@ use crate::code_daemon::SpawnedClient;
 use crate::config::{expand_path, Config};
 use crate::error::{Error, Result};
 use crate::provider::{build_provider, Provider};
-use crate::server::{serve, AppStateBuilder, ConfigStore};
+use crate::server::{new_token, serve, AppStateBuilder, ConfigStore};
 use crate::storage::{InstallKey, Store};
 use crate::tools::code_daemon::{CodeDaemonClient, MockCodeDaemonClient};
 
@@ -175,6 +174,7 @@ async fn run_serve(cfg: Config, cfg_path: PathBuf) -> Result<()> {
         provider,
         code_daemon,
         token,
+        token_file: Some(token_path),
         extension_origin,
         install_key,
         health_hook,
@@ -206,9 +206,7 @@ fn load_or_create_token(path: &std::path::Path) -> Result<String> {
             return Ok(trimmed);
         }
     }
-    let mut buf = [0u8; 32];
-    rand::fill(&mut buf);
-    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf);
+    let token = new_token();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

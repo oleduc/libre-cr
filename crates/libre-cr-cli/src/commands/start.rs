@@ -8,45 +8,42 @@
 //! foreground — `brew services` / `systemd --user` / Task Scheduler is what
 //! turns it into a background service. Detaching ourselves (double-fork,
 //! `setsid`, …) is out of scope for this phase.
+//!
+//! In a terminal, the supervisor runs behind a full-screen view; see
+//! [`crate::interactive`]. Under a service manager or in a pipe it prints a
+//! summary and holds the foreground.
 
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 
-use crate::{logs, paths, proc, supervisor};
+use crate::{interactive, logs, paths, proc, supervisor};
+
+const AUTOSTART_NOTICE: &str = "--autostart noted; OS-level autostart hook lands in Phase 7.5.\n\
+     For now use `brew services start libre-cr` (macOS), `systemctl --user enable\n\
+     --now libre-cr` (Linux), or a Task Scheduler entry (Windows).";
 
 pub async fn run(autostart: bool) -> Result<()> {
     paths::ensure_dirs().context("ensure libre-cr directories")?;
-    let supervisor_pid_file = paths::supervisor_pid_file();
-    let review_pid_file = paths::pid_file();
+    if interactive::has_terminal() {
+        return interactive::run(autostart.then_some(AUTOSTART_NOTICE)).await;
+    }
 
-    if let Some(pid) = resolve_existing(&supervisor_pid_file, &review_pid_file).await? {
+    let existing = resolve_existing(&paths::supervisor_pid_file(), &paths::pid_file(), |note| {
+        println!("libre-cr: {note}")
+    })
+    .await?;
+    if let Some(pid) = existing {
         println!("libre-cr: already running (supervisor PID {pid}).");
         return Ok(());
     }
 
     if autostart {
-        println!(
-            "libre-cr: --autostart noted; OS-level autostart hook lands in Phase 7.5.\n\
-             For now use `brew services start libre-cr` (macOS), `systemctl --user enable\n\
-             --now libre-cr` (Linux), or a Task Scheduler entry (Windows)."
-        );
+        println!("libre-cr: {AUTOSTART_NOTICE}");
     }
 
-    logs::supervisor_event("start-requested").await.ok();
-
-    // Remove any endpoint file left by a previous run *before* spawning, so
-    // the watcher below announces the fresh daemon's port rather than a stale
-    // one (the daemon uses an ephemeral port by default, so the old contents
-    // are almost always wrong). Found by manual testing: the banner printed a
-    // dead endpoint from the prior session.
-    if let Err(e) = std::fs::remove_file(paths::endpoint_file()) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            eprintln!(
-                "libre-cr: warning: could not remove stale endpoint file {}: {e}",
-                paths::endpoint_file().display()
-            );
-        }
+    if let Err(e) = announce_start().await {
+        eprintln!("libre-cr: warning: {e:#}");
     }
 
     // First-run summary, printed *before* we hand the foreground to the
@@ -55,7 +52,6 @@ pub async fn run(autostart: bool) -> Result<()> {
     // task while the supervisor runs.
     print_first_run_banner();
 
-    let spec = supervisor::SpawnSpec::review_daemon();
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
 
     // Cancellation: SIGINT/SIGTERM trigger the supervisor's graceful path.
@@ -91,13 +87,8 @@ pub async fn run(autostart: bool) -> Result<()> {
         );
     });
 
-    // Record the supervisor — this process — so `stop`, `status` and a later
-    // `start` all have something truthful to act on. Cleared on every exit
-    // path below, including the error one.
-    proc::write_pid_file(&supervisor_pid_file, std::process::id()).ok();
-    let result = supervisor::Supervisor::new(spec).run(cancel_rx).await;
+    let result = supervise(cancel_rx).await;
     watcher.abort();
-    proc::remove_pid_file(&supervisor_pid_file).ok();
     let outcome = result?;
     match outcome {
         supervisor::SupervisorOutcome::Clean | supervisor::SupervisorOutcome::ShutdownRequested => {
@@ -112,6 +103,40 @@ pub async fn run(autostart: bool) -> Result<()> {
     }
 }
 
+/// Log the start and drop the endpoint file of the previous run.
+///
+/// That has to happen *before* spawning, so whoever waits for the file sees
+/// the fresh daemon's port rather than a stale one (they differ when the usual
+/// port is taken, or set to 0). Found by manual testing: the banner printed a
+/// dead endpoint from the prior session.
+pub(crate) async fn announce_start() -> Result<()> {
+    logs::supervisor_event("start-requested").await.ok();
+    let file = paths::endpoint_file();
+    match std::fs::remove_file(&file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e)
+            .with_context(|| format!("could not remove stale endpoint file {}", file.display())),
+        _ => Ok(()),
+    }
+}
+
+/// Supervise the review daemon from this process until it ends or `cancel`
+/// fires.
+///
+/// Records this process as the supervisor, so `stop`, `status` and a later
+/// `start` all have something truthful to act on, and clears the record on
+/// every way out, including the error one.
+pub(crate) async fn supervise(
+    cancel: tokio::sync::oneshot::Receiver<()>,
+) -> Result<supervisor::SupervisorOutcome> {
+    let pid_file = paths::supervisor_pid_file();
+    proc::write_pid_file(&pid_file, std::process::id()).ok();
+    let result = supervisor::Supervisor::new(supervisor::SpawnSpec::review_daemon())
+        .run(cancel)
+        .await;
+    proc::remove_pid_file(&pid_file).ok();
+    result
+}
+
 /// Reconcile the pid files before a start, returning the PID of a supervisor
 /// that is already running (in which case the caller must do nothing).
 ///
@@ -121,23 +146,27 @@ pub async fn run(autostart: bool) -> Result<()> {
 /// the configured port, so the daemon we are about to spawn could not bind.
 /// This used to read `review.pid` and report that orphan as healthy.
 ///
-/// Takes the paths so tests need no ambient `$HOME`.
+/// Takes the paths so tests need no ambient `$HOME`. What it cleans up goes to
+/// `say`, because the interactive view can't have it printed.
 pub async fn resolve_existing(
     supervisor_pid_file: &std::path::Path,
     review_pid_file: &std::path::Path,
+    say: impl Fn(String),
 ) -> Result<Option<u32>> {
     if let Some(pid) = proc::read_pid_file(supervisor_pid_file)? {
         if proc::is_alive(pid) {
             return Ok(Some(pid));
         }
-        println!("libre-cr: clearing stale supervisor PID file (PID {pid} is dead).");
+        say(format!(
+            "clearing stale supervisor PID file (PID {pid} is dead)."
+        ));
         proc::remove_pid_file(supervisor_pid_file).ok();
     }
     if let Some(pid) = proc::read_pid_file(review_pid_file)? {
         if proc::is_alive(pid) {
-            println!(
-                "libre-cr: stopping unsupervised review daemon from an earlier run (PID {pid})."
-            );
+            say(format!(
+                "stopping unsupervised review daemon from an earlier run (PID {pid})."
+            ));
             proc::terminate_and_wait(pid, Duration::from_secs(5)).await;
         }
         proc::remove_pid_file(review_pid_file).ok();

@@ -240,12 +240,14 @@ describe("extension daemon round-trip", () => {
 
     const unauthed = new DaemonClient({ endpoint: daemon.endpoint, token: "" });
     const pair = await unauthed.pair(issueBody.code, "chrome-extension://e2e");
-    expect(pair.token).toBe(daemon.token);
+    expect(pair.token, "a browser gets a token of its own").not.toBe(daemon.token);
 
     const client = new DaemonClient({ endpoint: daemon.endpoint, token: pair.token });
     const health = await client.getHealth();
     expect(health.ok).toBe(true);
     expect(typeof health.version).toBe("string");
+    // Health needs no token; this does.
+    expect((await client.getConfig()).provider.kind).toBeTruthy();
   });
 
   it("client_sessions_crud", async () => {

@@ -12,6 +12,7 @@ goes*: test at the lowest layer that can actually catch the bug.
 | E2E: `mcp_consumer` | `crates/libre-cr-e2e/tests/mcp_consumer.rs` | spawns real `libre-cr-code` | the full MCP consumer contract: handshake, tool schemas, every tool against a real git fixture repo |
 | E2E: `http_consumer` | `crates/libre-cr-e2e/tests/http_consumer.rs` | spawns real `libre-cr-review` (+ `libre-cr-code`) | the extension's view: pairing, sessions, messages over WS, scripted provider streams, presentation frames |
 | E2E: `spawned_smoke` | `crates/libre-cr-e2e/tests/spawned_smoke.rs` | spawns both binaries | supervision/restart behavior, daemon lifecycle |
+| E2E: `start_view` | `crates/libre-cr-e2e/tests/start_view.rs` | runs the real `libre-cr start` in a pseudo-terminal, with both daemons (not on Windows) | the full-screen view: setup guide, tabs, commands, attaching, and leaving the terminal and the daemons in order |
 
 ```sh
 cargo test --workspace                 # everything (CI runs this with --all-features)
@@ -29,6 +30,7 @@ cargo test -p libre-cr-e2e --test mcp_consumer grep -- --nocapture   # see daemo
 | Unit | `extension/tests/*.test.ts(x)` | vitest + jsdom | the panel, the settings page and the popup, frame parsing, reading each GitHub layout, presentation handlers, storage |
 | Node E2E | `extension/e2e/daemon-roundtrip.test.ts` | vitest (node env) against a spawned real daemon | the extension's `DaemonClient`/`ChatSession` talking to a real `libre-cr-review` over the wire |
 | Browser E2E | `extension/e2e-browser/tests/*.spec.ts` | Playwright + real Chromium with the built extension loaded | content-script attach, pairing and settings, chat panel, docking, looks and theme, moving between PRs, presentation effects — full stack |
+| Firefox | `extension/e2e-firefox/firefox.spec.ts` | the installed Firefox, headless, with a profile of its own | what differs between browsers: loading the panel, reaching the daemon, working on the diff |
 
 ```sh
 cd extension
@@ -38,6 +40,7 @@ pnpm test -- -t "collapse"             # filter by test name
 pnpm test:e2e                          # node E2E (lazily cargo-builds the daemons)
 pnpm test:browser                      # wxt build + playwright (lazily cargo-builds too)
 pnpm test:browser:headed               # same, headed — best way to debug
+pnpm test:firefox                      # wxt build + the installed Firefox (FIREFOX_BIN picks another)
 ```
 
 ## How the spawn-binary harnesses work
@@ -103,7 +106,7 @@ browser; traces and screenshots are retained on failure
 |---|---|---|
 | `rust` | ubuntu, macos, windows | `cargo fmt --check` (ubuntu only) · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo test --workspace --all-features --no-fail-fast` with `RUSTFLAGS=-D warnings` and `LIBRE_CR_E2E_REQUIRED=1` |
 | `extension` | ubuntu | `pnpm install --frozen-lockfile` · `pnpm typecheck` · `pnpm test` |
-| `browser` | ubuntu | Playwright Chromium install · pre-`cargo build` of both daemons (cleaner failure surface) · `pnpm test:e2e` · `pnpm test:browser` with `LIBRE_CR_E2E_REQUIRED=1` |
+| `browser` | ubuntu | Playwright Chromium install · pre-`cargo build` of both daemons (cleaner failure surface) · `pnpm test:e2e` · `pnpm test:browser` · `pnpm test:firefox` with `LIBRE_CR_E2E_REQUIRED=1` |
 
 All jobs block merge. Locally, the pre-PR checklist in
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md) reproduces it.

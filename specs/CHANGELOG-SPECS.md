@@ -496,6 +496,28 @@ longer has to know that to find them.
 |---|---|---|---|
 | `04` § Sessions, `07` § Conversation Lifetime | A conversation only goes with its session | `DELETE /v1/sessions/:id/messages`, and a menu item that asks first. Notes stay | Added |
 
+## 2026-12-30 — a port that stays
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `02`, `04`, `08` § port | A free port on every start, so every browser had to be paired again after a restart | 8765, or a free port when another program has it | Changed |
+
+## 2026-12-30 — Firefox
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `02`, `05`, `08` | Firefox 121 and Manifest V3, never tried | Firefox 140 and Manifest V2, with an automated test | Changed |
+
+## 2026-12-30 — a view for `libre-cr start`, and a list of browsers
+
+| Spec | Old | New | |
+|---|---|---|---|
+| `08` § The Interactive View | `start` printed a summary and held the terminal | In a terminal it opens a full-screen view with status, log, browsers, a setup guide and a command line. Elsewhere it is as before | Added |
+| `08` § Wrapper CLI Surface | `start` said "already running" | In a terminal it opens the view on the daemon that runs | Changed |
+| `04` § Pairing | Every browser got the daemon's own token | Each gets its own, so they can be listed and unpaired one by one: `GET /v1/browsers`, `DELETE /v1/browsers/:id`. Browsers paired before keep working, as one entry | Changed |
+| `02` § Transports, § State Locations | The extension uses the token in `~/.config/libre-cr/token` | Each browser has its own, kept in the extension; the daemon stores its hash | Changed |
+| `04` § WS chat | The token was checked when connecting | Also when the message arrives | Changed |
+
 ## What this record does not cover
 
 - **Nothing was verified by running the system.** The audit and these

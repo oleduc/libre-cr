@@ -1,6 +1,6 @@
 # Libre CR — Browser Extension
 
-The Manifest V3 extension that augments GitHub PR pages with selection UI,
+The extension (Manifest V3 in Chrome, V2 in Firefox) that augments GitHub PR pages with selection UI,
 a chat panel, and presentation effects, plus a settings page and a toolbar
 popup. The extension is intentionally thin: the daemon is the source of truth
 for all conversation and code data.
@@ -33,6 +33,7 @@ pnpm typecheck
 pnpm test            # unit and component tests
 pnpm test:e2e        # the extension's client against a real daemon
 pnpm test:browser    # the built extension in Chromium
+pnpm test:firefox    # the parts that differ, in the installed Firefox
 ```
 
 What goes where: [`../docs/development/testing.md`](../docs/development/testing.md).

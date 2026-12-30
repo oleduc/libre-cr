@@ -59,17 +59,12 @@ cd extension && pnpm install && pnpm build && cd ..
 
 # 2. Start the daemons
 export PATH="$PWD/target/release:$PATH"
-libre-cr start            # runs in the foreground; use a second terminal below
-
-# 3. Load the extension: chrome://extensions → Developer mode →
-#    "Load unpacked" → extension/.output/chrome-mv3/
-
-# 4. Pair (second terminal)
-libre-cr pair             # prints an endpoint and a one-time code; enter
-                          # both in the extension's settings
-
-# 5. Pick your model, in the same settings page
+libre-cr start
 ```
+
+The first time, `libre-cr start` opens a setup guide that takes you through the
+rest: loading the extension, pairing it, and picking a model. Keep it open: it
+runs the daemons, and shows their status and log.
 
 Open any GitHub PR, click the floating **CR** button, select some code, and
 send a message. Full walkthrough — including a mock-provider mode that needs no API
