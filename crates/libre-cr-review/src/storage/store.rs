@@ -128,6 +128,17 @@ impl Store {
         Ok(())
     }
 
+    /// Whether there has been any browser, unpaired ones included: the count
+    /// SQLite gives out ids from never goes down.
+    pub async fn ever_paired(&self) -> Result<bool> {
+        let conn = self.inner.lock().await;
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'browsers')",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Most recently used first.
     pub async fn list_browsers(&self) -> Result<Vec<PairedBrowser>> {
         let conn = self.inner.lock().await;

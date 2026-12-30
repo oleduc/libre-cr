@@ -62,7 +62,7 @@ ChatMessage {
 Parts are in the order they happened, so an answer's text and its tool calls interleave. Context belongs to the message it was sent with and stays there: a later message about other code does not change what an earlier one was about. Notes are part of the timeline and never reach the model. `preview` is the first 2,000 characters of a tool result; the daemon stores all of it.
 
 - **`WS /v1/sessions/:id/chat`**
-  One connection carries one message and its answer. A session answers one message at a time; a second connection meanwhile gets a `409`.
+  One connection carries one message and its answer. A session answers one message at a time; a second connection meanwhile gets a `409`. The token is checked again when the message arrives, because the browser may have been unpaired since it connected.
 
   Client → server:
   ```

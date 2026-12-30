@@ -1,7 +1,8 @@
 //! Bearer-token auth: the daemon's own token, or the one a browser got when it
 //! paired.
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use axum::{
@@ -37,24 +38,42 @@ pub async fn auth_middleware(
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
     let presented = presented_token(headers, query, is_ws_upgrade).ok_or(Error::Unauthorized)?;
-    if tokens_eq(&presented, &state.token.get()) {
+    let caller = if tokens_eq(&presented, &state.token.get()) {
         // The CLI uses this token too, and is no browser.
         if user_agent(headers).starts_with("Mozilla/") {
             state.store.shared_token_active().await?;
         }
+        Caller::Daemon(presented)
     } else {
         let hash = token_hash(&presented);
         if !state.store.browser_active(&hash).await? {
             return Err(Error::Unauthorized);
         }
-        req.extensions_mut().insert(BrowserToken(hash));
-    }
+        Caller::Browser(hash)
+    };
+    req.extensions_mut().insert(caller);
     Ok(next.run(req).await)
 }
 
-/// Marks a request made with a paired browser's own token. Holds its hash.
+/// Whose token a request came with. Every request that needs one has this.
 #[derive(Clone)]
-pub struct BrowserToken(pub String);
+pub enum Caller {
+    /// The daemon's own token, itself.
+    Daemon(String),
+    /// A paired browser's, by its hash.
+    Browser(String),
+}
+
+impl Caller {
+    /// Whether that token still works. For a connection that stays open, as a
+    /// browser can be unpaired in the meantime.
+    pub async fn still_allowed(&self, state: &AppState) -> Result<bool, Error> {
+        match self {
+            Self::Daemon(token) => Ok(tokens_eq(token, &state.token.get())),
+            Self::Browser(hash) => state.store.browser_active(hash).await,
+        }
+    }
+}
 
 /// The daemon's own token, which the CLI reads from a file.
 #[derive(Clone)]
@@ -81,12 +100,36 @@ impl DaemonToken {
         let token = new_token();
         let mut current = self.current.write().expect("token lock poisoned");
         if let Some(file) = &self.file {
-            // Keeps the file's mode, so it stays readable by its owner only.
-            std::fs::write(file, &token)?;
+            write_private(file, &token)?;
         }
         *current = token;
         Ok(())
     }
+}
+
+/// Replace a file with one that only its owner can read. Leaves it as it was
+/// when that fails.
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut new = path.as_os_str().to_owned();
+    new.push(".tmp");
+    let new = PathBuf::from(new);
+    // Left by a crash, it could have any mode.
+    let _ = std::fs::remove_file(&new);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options
+        .open(&new)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&new, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    written
 }
 
 /// 32 random bytes, as text that is safe in a URL.
@@ -184,6 +227,25 @@ mod tests {
         token.replace().unwrap();
         assert_ne!(token.get(), "old");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), token.get());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn a_token_that_cannot_be_written_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("token");
+        std::fs::write(&file, "old").unwrap();
+        // In the way of the new file.
+        std::fs::create_dir(dir.path().join("token.tmp")).unwrap();
+        let token = DaemonToken::new("old".into(), Some(file.clone()));
+        assert!(token.replace().is_err());
+        assert_eq!(token.get(), "old");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
     }
 
     #[test]

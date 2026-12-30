@@ -84,7 +84,7 @@ pnpm build:firefox      # Firefox → .output/firefox-mv2/
 
 **Chrome:** open `chrome://extensions`, enable *Developer mode* (top-right toggle), click *Load unpacked*, select `extension/.output/chrome-mv3/`.
 
-**Firefox:** open `about:debugging#/runtime/this-firefox`, click *Load Temporary Add-on…*, select the `manifest.json` inside `extension/.output/firefox-mv2/`. Firefox removes a temporary add-on, and its pairing, when it closes, so load and pair it again after a restart. Regular Firefox keeps only signed add-ons, and this one isn't published yet.
+**Firefox:** open `about:debugging#/runtime/this-firefox`, click *Load Temporary Add-on…*, select the `manifest.json` inside `extension/.output/firefox-mv2/`. Firefox removes a temporary add-on, and its pairing, when it closes, so load and pair it again after a restart. The daemon may still list the old pairing; `libre-cr unpair <No.>` removes it. Regular Firefox keeps only signed add-ons, and this one isn't published yet.
 
 Until the extension ships on the Web Store / AMO, this unpacked load is the supported path.
 

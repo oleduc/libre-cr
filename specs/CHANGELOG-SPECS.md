@@ -515,6 +515,8 @@ longer has to know that to find them.
 | `08` § The Interactive View | `start` printed a summary and held the terminal | In a terminal it opens a full-screen view with status, log, browsers, a setup guide and a command line. Elsewhere it is as before | Added |
 | `08` § Wrapper CLI Surface | `start` said "already running" | In a terminal it opens the view on the daemon that runs | Changed |
 | `04` § Pairing | Every browser got the daemon's own token | Each gets its own, so they can be listed and unpaired one by one: `GET /v1/browsers`, `DELETE /v1/browsers/:id`. Browsers paired before keep working, as one entry | Changed |
+| `02` § Transports, § State Locations | The extension uses the token in `~/.config/libre-cr/token` | Each browser has its own, kept in the extension; the daemon stores its hash | Changed |
+| `04` § WS chat | The token was checked when connecting | Also when the message arrives | Changed |
 
 ## What this record does not cover
 

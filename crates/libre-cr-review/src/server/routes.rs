@@ -48,7 +48,7 @@ fn sanitize_fts_query(raw: &str) -> String {
     format!("\"{trimmed}\"")
 }
 
-use super::auth::{auth_middleware, new_token, token_hash, user_agent, BrowserToken};
+use super::auth::{auth_middleware, new_token, token_hash, user_agent, Caller};
 
 use super::export::{build_export, ExportRequest};
 use super::state::AppState;
@@ -492,8 +492,9 @@ async fn get_config(State(state): State<AppState>) -> Result<Json<serde_json::Va
         "global_instructions": cfg.global_instructions,
         "mcp_server": cfg.mcp_server,
         // Whether any browser has ever paired. `libre-cr start` shows its
-        // setup guide until one has.
-        "paired": !cfg.server.extension_origin.is_empty(),
+        // setup guide until one has. The origin tells for older versions,
+        // which kept no list of browsers.
+        "paired": state.store.ever_paired().await? || !cfg.server.extension_origin.is_empty(),
     })))
 }
 
@@ -919,9 +920,9 @@ async fn unpair_browser(State(state): State<AppState>, Path(id): Path<i64>) -> R
 /// which others may still be using.
 async fn unpair_self(
     State(state): State<AppState>,
-    browser: Option<Extension<BrowserToken>>,
+    Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode> {
-    if let Some(Extension(BrowserToken(hash))) = browser {
+    if let Caller::Browser(hash) = caller {
         state.store.remove_browser_with(&hash).await?;
     }
     Ok(StatusCode::NO_CONTENT)

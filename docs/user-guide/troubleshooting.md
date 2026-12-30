@@ -93,7 +93,7 @@ libre-cr logs -f         # follow
 
 ## Revoking access
 
-Each browser has its own token. `libre-cr browsers` lists them and `libre-cr unpair <No.>` makes one invalid, at once.
+Each browser has its own token. `libre-cr browsers` lists them and `libre-cr unpair <No.>` makes one invalid, at once. The exception is the entry *Browsers paired earlier*: those browsers all use the daemon's own token, so unpairing it replaces that token and shuts out every one of them.
 
 The daemon's own token, in `~/.config/libre-cr/token`, is what the `libre-cr` commands use. To replace that one:
 

@@ -115,15 +115,20 @@ async fn history(h: &common::Harness, sid: &str) -> Vec<ChatMessage> {
     serde_json::from_value(body["messages"].clone()).unwrap()
 }
 
-async fn send(h: &common::Harness, sid: &str, frame: Value) -> Ws {
+async fn connect(h: &common::Harness, sid: &str, token: &str) -> Ws {
     let mut req = format!("ws://{}/v1/sessions/{sid}/chat", h.addr)
         .into_client_request()
         .unwrap();
     req.headers_mut().insert(
         "authorization",
-        HeaderValue::from_str(&format!("Bearer {}", h.token)).unwrap(),
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
     );
-    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    let (ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    ws
+}
+
+async fn send(h: &common::Harness, sid: &str, frame: Value) -> Ws {
+    let mut ws = connect(h, sid, &h.token).await;
     ws.send(Message::text(frame.to_string())).await.unwrap();
     ws
 }
@@ -367,4 +372,57 @@ async fn a_message_the_daemon_cannot_use_is_refused_and_not_stored() {
         while let Some(Ok(_)) = ws.next().await {}
     }
     assert!(history(&h, &sid).await.is_empty());
+}
+
+/// Connecting early must not keep access past being unpaired.
+#[tokio::test]
+async fn a_browser_unpaired_before_it_sends_gets_no_answer() {
+    let h = common::start_server_default().await;
+    let sid = session(&h).await;
+    let c = reqwest::Client::new();
+    let url = |path: &str| format!("http://{}{path}", h.addr);
+    let paired: Value = c
+        .post(url("/v1/pair"))
+        .json(&json!({"code": h.pairing.issue().await}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let own = paired["token"].as_str().unwrap();
+    // One that paired before browsers had their own, and shows up when used.
+    let as_old = c
+        .get(url("/v1/sessions"))
+        .header("user-agent", "Mozilla/5.0");
+    as_old.bearer_auth(&h.token).send().await.unwrap();
+
+    for token in [own, &h.token] {
+        let mut ws = connect(&h, &sid, token).await;
+        let listed: Value = c
+            .get(url("/v1/browsers"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let shared = token == h.token;
+        let browsers = listed["browsers"].as_array().unwrap();
+        let me = browsers.iter().find(|b| b["paired_at"].is_null() == shared);
+        let id = &me.unwrap()["id"];
+        let unpair = c.delete(url(&format!("/v1/browsers/{id}")));
+        assert_eq!(
+            unpair.bearer_auth(token).send().await.unwrap().status(),
+            204
+        );
+
+        ws.send(Message::text(plain("still there?").to_string()))
+            .await
+            .unwrap();
+        let frame = next_frame(&mut ws).await;
+        assert!(matches!(frame, ServerFrame::Error { .. }), "{frame:?}");
+    }
+    assert!(h.store.list_turns(&sid).await.unwrap().is_empty());
 }

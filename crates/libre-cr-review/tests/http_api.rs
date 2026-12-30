@@ -484,6 +484,28 @@ async fn unpairing_a_browser_shuts_out_only_that_one() {
 }
 
 #[tokio::test]
+async fn having_paired_is_remembered_without_an_origin_or_a_browser() {
+    let h = common::start_server_default().await;
+    let paired = || async {
+        let config: serde_json::Value = reqwest::Client::new()
+            .get(url(h.addr, "/v1/config"))
+            .bearer_auth(&h.token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        config["paired"].as_bool().unwrap()
+    };
+    assert!(!paired().await);
+    let browser = pair_as(&h, FIREFOX, "").await;
+    assert!(paired().await);
+    assert_eq!(unpair(&h, &browser, "self").await, 204);
+    assert!(paired().await);
+}
+
+#[tokio::test]
 async fn pairing_the_same_firefox_again_replaces_it() {
     let h = common::start_server_default().await;
     let before = pair_as(&h, FIREFOX, "moz-extension://1b2c").await;

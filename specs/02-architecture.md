@@ -182,7 +182,7 @@ To use the code daemon directly with no review-daemon involvement:
 ### Extension ↔ review daemon: localhost HTTP + WebSocket
 
 - Daemon binds 127.0.0.1 on a port read from a config file (default 8765, or a free one if that is taken; written on startup).
-- Token authentication: daemon writes a 256-bit bearer token to `~/.config/libre-cr/token` (mode 0600). Extension gets it by pairing, in its settings page, stores it in `browser.storage.local`. Token is included as `Authorization: Bearer <token>` on every request.
+- Token authentication: every request carries a 256-bit bearer token. The CLI reads the daemon's own from `~/.config/libre-cr/token` (mode 0600). A browser gets one of its own by pairing, in the extension's settings page, and keeps it in `browser.storage.local`; the daemon stores only its hash. Browsers that paired before this still use the daemon's own. The token is included as `Authorization: Bearer <token>` on every request.
 - Origin recording: the extension origin learned at pairing is persisted for diagnostics only. It is never enforced — the bearer token is the sole request boundary (see the CORS bullet below).
 - CORS: permissive (`*`). The bearer token is the boundary; content-script requests carry the page origin under MV3, so an extension-origin allowlist would block the product.
 - One-shot requests use HTTP POST (init, export, list sessions). Streaming responses (ask) use WebSocket.
@@ -218,7 +218,9 @@ The shared crate also defines `PROTOCOL_VERSION` (currently `2`). The daemon rep
 | State | Lives in | Notes |
 |---|---|---|
 | LLM provider config + API key | Review daemon's config file (encrypted at rest) | Edited in the extension's settings page. A key goes in and never comes back out: `GET /v1/config` only says whether there is one. If no key is saved, the daemon falls back to `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from its environment |
-| Bearer token for extension↔daemon | `~/.config/libre-cr/token` (mode 0600) | Generated on first daemon start |
+| The daemon's own bearer token | `~/.config/libre-cr/token` (mode 0600) | Generated on first daemon start. The CLI uses it, and browsers that paired before they got their own |
+| A paired browser's bearer token | The extension's `browser.storage.local` | Issued by pairing, one per browser |
+| Paired browsers (name, token hash, last active) | Review daemon's SQLite DB | Unpairing removes the row, which makes the token invalid |
 | Per-PR conversation history | Review daemon's SQLite DB | One row per turn, keyed by `turn_id`, with a `session_id` foreign key and `UNIQUE (session_id, ordinal)`; `pr_url` lives on `sessions` |
 | Investigation verb definitions | Review daemon's source code (Rust) | Phase B: hardcoded. Plugin model deferred. |
 | Repo registry (remote URL → local path) | Code daemon's SQLite DB | Populated by repo scans + manual config |
