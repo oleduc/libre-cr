@@ -13,6 +13,8 @@ use crate::storage::{InstallKey, Store};
 use crate::tools::code_daemon::CodeDaemonClient;
 use crate::worktree::SessionStatusBoard;
 
+use super::auth::DaemonToken;
+
 /// Wrap the config so it can be mutated at runtime via `POST /v1/config`.
 #[derive(Clone)]
 pub struct ConfigStore(pub Arc<Mutex<Config>>);
@@ -69,7 +71,7 @@ pub struct AppState {
     pub config: ConfigStore,
     pub provider: ProviderHandle,
     pub code_daemon: Arc<dyn CodeDaemonClient>,
-    pub token: String,
+    pub token: DaemonToken,
     pub extension_origin: String,
     pub install_key: Arc<InstallKey>,
     pub pairing: PairingStore,
@@ -90,6 +92,8 @@ pub struct AppStateBuilder {
     pub provider: Arc<dyn Provider>,
     pub code_daemon: Arc<dyn CodeDaemonClient>,
     pub token: String,
+    /// Where the CLI reads the token.
+    pub token_file: Option<PathBuf>,
     pub extension_origin: String,
     pub install_key: Arc<InstallKey>,
     pub health_hook: Option<HealthHook>,
@@ -103,7 +107,7 @@ impl AppStateBuilder {
             config: self.config,
             provider: ProviderHandle::new(self.provider),
             code_daemon: self.code_daemon,
-            token: self.token,
+            token: DaemonToken::new(self.token, self.token_file),
             extension_origin: self.extension_origin,
             install_key: self.install_key,
             pairing: PairingStore::new(),

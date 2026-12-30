@@ -5,6 +5,7 @@
 //! See `specs/04-review-daemon.md`.
 
 pub mod agent;
+pub mod browsers;
 pub mod chat;
 pub mod cli;
 pub mod code_daemon;

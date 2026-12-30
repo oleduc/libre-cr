@@ -102,7 +102,9 @@ async fn pairing_redeems_once_via_http() {
         .unwrap();
     assert!(resp.status().is_success());
     let body: serde_json::Value = resp.json().await.unwrap();
-    assert_eq!(body["token"], h.token);
+    let token = body["token"].as_str().unwrap();
+    assert_ne!(token, h.token, "a browser gets a token of its own");
+    assert_eq!(sessions_status(&h, token).await, 200);
 
     // Second redemption fails.
     let resp = c
@@ -268,6 +270,7 @@ async fn config_post_persists_to_disk() {
         provider,
         code_daemon,
         token: "test-token".into(),
+        token_file: None,
         extension_origin: String::new(),
         install_key,
         health_hook: None,
@@ -339,7 +342,9 @@ async fn pair_issue_then_redeem_against_running_daemon() {
         resp.status()
     );
     let body: serde_json::Value = resp.json().await.unwrap();
-    assert_eq!(body["token"], h.token);
+    let token = body["token"].as_str().unwrap();
+    assert_ne!(token, h.token, "a browser gets a token of its own");
+    assert_eq!(sessions_status(&h, token).await, 200);
 
     // Daemon's pairing store has consumed it.
     assert!(h.pairing.is_empty().await);
@@ -388,15 +393,142 @@ async fn several_browsers_pair_with_one_daemon() {
         assert_eq!(body["extension_origin"], origin);
         tokens.push(body["token"].as_str().unwrap().to_string());
     }
-    for token in tokens {
-        let resp = c
-            .get(url(h.addr, "/v1/sessions"))
-            .bearer_auth(token)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), 200);
+    assert_ne!(tokens[0], tokens[1], "each browser has its own");
+    for token in &tokens {
+        assert_eq!(sessions_status(&h, token).await, 200);
     }
+}
+
+async fn sessions_status(h: &common::Harness, token: &str) -> u16 {
+    reqwest::Client::new()
+        .get(url(h.addr, "/v1/sessions"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+const FIREFOX: &str =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:150.0) Gecko/20100101 Firefox/150.0";
+const CHROME: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
+
+async fn pair_as(h: &common::Harness, user_agent: &str, origin: &str) -> String {
+    let resp = reqwest::Client::new()
+        .post(url(h.addr, "/v1/pair"))
+        .header("user-agent", user_agent)
+        .json(&json!({"code": h.pairing.issue().await, "extension_origin": origin}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    body["token"].as_str().unwrap().to_string()
+}
+
+async fn browsers(h: &common::Harness, token: &str) -> Vec<(i64, String)> {
+    let body: serde_json::Value = reqwest::Client::new()
+        .get(url(h.addr, "/v1/browsers"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    body["browsers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            (
+                b["id"].as_i64().unwrap(),
+                b["name"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+async fn unpair(h: &common::Harness, token: &str, which: &str) -> u16 {
+    reqwest::Client::new()
+        .delete(url(h.addr, &format!("/v1/browsers/{which}")))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+#[tokio::test]
+async fn unpairing_a_browser_shuts_out_only_that_one() {
+    let h = common::start_server_default().await;
+    let firefox = pair_as(&h, FIREFOX, "moz-extension://1b2c").await;
+    let chrome = pair_as(&h, CHROME, "chrome-extension://abc").await;
+    let listed = browsers(&h, &h.token).await;
+    let names: Vec<&str> = listed.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names, ["Chrome on Linux", "Firefox on macOS"]);
+
+    let (id, _) = listed[1].clone();
+    assert_eq!(unpair(&h, &h.token, &id.to_string()).await, 204);
+    assert_eq!(sessions_status(&h, &firefox).await, 401);
+    assert_eq!(sessions_status(&h, &chrome).await, 200);
+    assert_eq!(unpair(&h, &h.token, &id.to_string()).await, 404, "gone");
+
+    // What the extension's own Unpair does.
+    assert_eq!(unpair(&h, &chrome, "self").await, 204);
+    assert_eq!(sessions_status(&h, &chrome).await, 401);
+    assert_eq!(sessions_status(&h, &h.token).await, 200, "the CLI's stays");
+    assert!(browsers(&h, &h.token).await.is_empty());
+}
+
+#[tokio::test]
+async fn pairing_the_same_firefox_again_replaces_it() {
+    let h = common::start_server_default().await;
+    let before = pair_as(&h, FIREFOX, "moz-extension://1b2c").await;
+    let after = pair_as(&h, FIREFOX, "moz-extension://1b2c").await;
+    // Two Chrome profiles have the same origin, and are two browsers.
+    pair_as(&h, CHROME, "chrome-extension://abc").await;
+    pair_as(&h, CHROME, "chrome-extension://abc").await;
+    assert_eq!(browsers(&h, &h.token).await.len(), 3);
+    assert_eq!(sessions_status(&h, &before).await, 401);
+    assert_eq!(sessions_status(&h, &after).await, 200);
+}
+
+#[tokio::test]
+async fn browsers_paired_before_this_share_one_entry() {
+    let h = common::start_server_default().await;
+    let own = pair_as(&h, FIREFOX, "moz-extension://1b2c").await;
+    // The CLI uses the same token and is not a browser.
+    assert_eq!(sessions_status(&h, &h.token).await, 200);
+    assert_eq!(browsers(&h, &h.token).await.len(), 1);
+
+    let as_old_browser = || {
+        reqwest::Client::new()
+            .get(url(h.addr, "/v1/sessions"))
+            .header("user-agent", CHROME)
+            .bearer_auth(&h.token)
+            .send()
+    };
+    for _ in 0..2 {
+        assert_eq!(as_old_browser().await.unwrap().status(), 200);
+    }
+    let listed = browsers(&h, &own).await;
+    assert_eq!(listed.len(), 2);
+    let (id, _) = listed
+        .iter()
+        .find(|(_, name)| name == "Browsers paired earlier")
+        .unwrap();
+
+    // One of them unpairing itself must not end it for the others.
+    assert_eq!(unpair(&h, &h.token, "self").await, 204);
+    assert_eq!(as_old_browser().await.unwrap().status(), 200);
+
+    assert_eq!(unpair(&h, &own, &id.to_string()).await, 204);
+    assert_eq!(as_old_browser().await.unwrap().status(), 401);
+    assert_eq!(sessions_status(&h, &own).await, 200);
+    assert_eq!(browsers(&h, &own).await.len(), 1);
 }
 
 #[tokio::test]

@@ -20,7 +20,7 @@ const json = (body: unknown, status = 200) =>
 function fakeDaemon(config: DaemonConfig = structuredClone(SAVED)) {
   const saves: ConfigPatch[] = [];
   const asked: ConfigPatch["provider"][] = [];
-  const state = { config, saves, asked, health: 200, saveError: null as string | null };
+  const state = { config, saves, asked, health: 200, saveError: null as string | null, unpaired: [] as (string | null)[] };
   vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) => {
     const path = new URL(url).pathname;
     const body = init.body ? JSON.parse(init.body as string) : undefined;
@@ -29,6 +29,9 @@ function fakeDaemon(config: DaemonConfig = structuredClone(SAVED)) {
         return body.code === "XYZ"
           ? json({ token: "tok123", extension_origin: "chrome-extension://abc" })
           : json({ error: "unauthorized", message: "bad code" }, 401);
+      case "/v1/browsers/self":
+        state.unpaired.push(new Headers(init.headers).get("Authorization"));
+        return json({});
       case "/v1/health":
         return state.health === 200
           ? json({ ok: true, version: "9.9.9", protocol_version: PROTOCOL_VERSION })
@@ -97,6 +100,16 @@ describe("connection", () => {
     render(<Settings />);
     expect((await screen.findByTestId("daemon-status")).textContent).toBe("Connected");
     expect((await getDaemonAuth())?.token).toBe("tok123");
+  });
+
+  it("unpairs here and at the daemon", async () => {
+    const daemon = fakeDaemon();
+    await setDaemonAuth({ endpoint: "http://127.0.0.1:1", token: "mine", extensionOrigin: "x" });
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Unpair" }));
+    expect(await screen.findByRole("button", { name: "Pair" })).toBeTruthy();
+    expect(await getDaemonAuth()).toBeNull();
+    expect(daemon.unpaired).toEqual(["Bearer mine"]);
   });
 
   it("explains a wrong code, and has nothing else of the daemon's to show", async () => {

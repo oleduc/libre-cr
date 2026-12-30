@@ -133,6 +133,7 @@ fn build_state(
         provider,
         code_daemon,
         token: "test-token".into(),
+        token_file: None,
         extension_origin: String::new(),
         install_key: Arc::new(InstallKey::from_bytes([0u8; 32])),
         health_hook: None,

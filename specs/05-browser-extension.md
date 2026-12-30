@@ -85,7 +85,7 @@ The daemon's CORS is `*`; the bearer token is the security boundary. The browser
 4. The user runs `libre-cr pair`, which prints the daemon's endpoint and a
    one-time code, and enters both.
 5. The extension POSTs the code to <endpoint>/v1/pair. The daemon answers with
-   the bearer token and records the extension's origin.
+   a token for this browser and lists it among the paired ones.
 6. The extension stores endpoint + token in browser.storage.local.
 7. The open panel notices the pairing and carries on, without a reload.
 ```

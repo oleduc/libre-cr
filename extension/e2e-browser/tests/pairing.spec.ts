@@ -62,7 +62,8 @@ test.describe("pairing flow", () => {
         return all as Record<string, string>;
       });
       expect(stored["daemon.endpoint"]).toBe(daemon.endpoint);
-      expect(stored["daemon.token"]).toBe(daemon.token);
+      // A token of its own, not the daemon's.
+      expect(stored["daemon.token"]).toMatch(/^[\w-]{43}$/);
     } finally {
       await browser.context.close();
     }
@@ -99,10 +100,15 @@ test.describe("pairing flow", () => {
     }
   });
 
-  test("two browsers pair with one daemon, and unpairing one leaves the other", async () => {
+  test("two browsers pair with one daemon, and either side can unpair one", async () => {
+    const headers = { Authorization: `Bearer ${daemon.token}` };
+    const paired = async () => {
+      const resp = await fetch(`${daemon.endpoint}/v1/browsers`, { headers });
+      return ((await resp.json()) as { browsers: { id: number; name: string }[] }).browsers;
+    };
     const issued = await fetch(`${daemon.endpoint}/v1/pair/issue`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${daemon.token}`, "Content-Type": "application/json" },
+      headers: { ...headers, "Content-Type": "application/json" },
       body: "{}",
     });
     const { code: secondCode } = (await issued.json()) as { code: string };
@@ -121,11 +127,23 @@ test.describe("pairing flow", () => {
         settings.push(page);
       }
       const [first, second] = settings as [Page, Page];
+      expect((await paired()).map((b) => b.name)).toEqual([
+        expect.stringMatching(/^Chrome on /),
+        expect.stringMatching(/^Chrome on /),
+      ]);
 
       await second.getByRole("button", { name: "Unpair" }).click();
       await expect(second.getByRole("button", { name: "Pair" })).toBeVisible();
       await first.reload();
       await expect(first.getByTestId("daemon-status")).toHaveText("Connected");
+      await expect.poll(async () => (await paired()).length).toBe(1);
+
+      // What `libre-cr unpair` does.
+      const [left] = await paired();
+      await fetch(`${daemon.endpoint}/v1/browsers/${left!.id}`, { method: "DELETE", headers });
+      await first.reload();
+      await expect(first.getByTestId("daemon-problem")).toContainText("Pair again");
+      await expect(first.getByRole("button", { name: "Pair", exact: true })).toBeVisible();
     } finally {
       await Promise.all(browsers.map((b) => b.context.close()));
     }

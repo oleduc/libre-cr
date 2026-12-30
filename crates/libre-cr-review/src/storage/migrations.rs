@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use crate::error::{Error, Result};
 
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 const M0001: &str = r#"
 CREATE TABLE IF NOT EXISTS _schema_version (
@@ -112,6 +112,20 @@ ALTER TABLE tool_traces ADD COLUMN truncated_from INTEGER;
 ALTER TABLE turns ADD COLUMN error TEXT;
 "#;
 
+// 0007 — the paired browsers, each with a token of its own. Only the token's
+// hash is kept. `paired_at` is null on the one row that stands for every
+// browser still using the daemon's own token, as all of them did before this.
+const M0007: &str = r#"
+CREATE TABLE browsers (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash      TEXT NOT NULL UNIQUE,
+  name            TEXT NOT NULL,
+  origin          TEXT NOT NULL,
+  paired_at       INTEGER,
+  last_active_at  INTEGER NOT NULL
+);
+"#;
+
 pub fn run_migrations(conn: &mut Connection) -> Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
     // Read current version (0 if none)
@@ -167,6 +181,12 @@ pub fn run_migrations(conn: &mut Connection) -> Result<()> {
         tx.execute("INSERT INTO _schema_version (version) VALUES (?1)", [6])?;
         tx.commit()?;
     }
+    if current < 7 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(M0007)?;
+        tx.execute("INSERT INTO _schema_version (version) VALUES (?1)", [7])?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -197,6 +217,7 @@ mod tests {
              ALTER TABLE tool_traces DROP COLUMN answer_offset;
              ALTER TABLE tool_traces DROP COLUMN truncated_from;
              ALTER TABLE turns DROP COLUMN error;
+             DROP TABLE browsers;
              DELETE FROM _schema_version WHERE version >= 5;
              INSERT INTO sessions (session_id, pr_url, pr_owner, pr_repo, pr_number, pr_data,
                                    created_at, last_active_at)

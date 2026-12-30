@@ -4,17 +4,18 @@ use std::net::SocketAddr;
 
 use axum::{
     extract::{ConnectInfo, Path, Query, State},
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware,
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use libre_cr_common::http_api::{
-    ChatGptLoginResponse, ChatGptStatus, CodeDaemonHealth, CodeDaemonHealthResponse,
-    CreateSessionResponse, DerivedLimits, DetectedCredentials, ExportResponse, HealthResponse,
-    ListSessionsResponse, ModelsResponse, PairIssueResponse, PairRedeemResponse, SearchHit,
-    SearchResponse, SessionDetailResponse, SessionSummary, VerbDescriptor,
+    BrowsersResponse, ChatGptLoginResponse, ChatGptStatus, CodeDaemonHealth,
+    CodeDaemonHealthResponse, CreateSessionResponse, DerivedLimits, DetectedCredentials,
+    ExportResponse, HealthResponse, ListSessionsResponse, ModelsResponse, PairIssueResponse,
+    PairRedeemResponse, SearchHit, SearchResponse, SessionDetailResponse, SessionSummary,
+    VerbDescriptor,
 };
 use libre_cr_common::{Selection, PROTOCOL_VERSION};
 use serde::Deserialize;
@@ -47,7 +48,7 @@ fn sanitize_fts_query(raw: &str) -> String {
     format!("\"{trimmed}\"")
 }
 
-use super::auth::auth_middleware;
+use super::auth::{auth_middleware, new_token, token_hash, user_agent, BrowserToken};
 
 use super::export::{build_export, ExportRequest};
 use super::state::AppState;
@@ -93,6 +94,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/health/code-daemon", get(health_code_daemon))
         .route("/v1/pair", post(pair))
         .route("/v1/pair/issue", post(pair_issue))
+        .route("/v1/browsers", get(list_browsers))
+        .route("/v1/browsers/self", delete(unpair_self))
+        .route("/v1/browsers/{id}", delete(unpair_browser))
         .route("/v1/verbs", get(verbs))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -487,6 +491,9 @@ async fn get_config(State(state): State<AppState>) -> Result<Json<serde_json::Va
         "limits": cfg.limits,
         "global_instructions": cfg.global_instructions,
         "mcp_server": cfg.mcp_server,
+        // Whether any browser has ever paired. `libre-cr start` shows its
+        // setup guide until one has.
+        "paired": !cfg.server.extension_origin.is_empty(),
     })))
 }
 
@@ -842,12 +849,13 @@ struct PairBody {
 async fn pair(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(body): Json<PairBody>,
-) -> Response<axum::body::Body> {
+) -> Result<Response<axum::body::Body>> {
     match state.pairing.redeem_from(&body.code, peer.ip()).await {
         crate::pairing::RedeemOutcome::Ok => {}
         crate::pairing::RedeemOutcome::Invalid => {
-            return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+            return Ok((StatusCode::UNAUTHORIZED, "unauthorized").into_response());
         }
         crate::pairing::RedeemOutcome::RateLimited => {
             // 429 with Retry-After in seconds, matching the failure-window
@@ -855,9 +863,18 @@ async fn pair(
             let mut resp = (StatusCode::TOO_MANY_REQUESTS, "rate limited").into_response();
             resp.headers_mut()
                 .insert("retry-after", HeaderValue::from_static("60"));
-            return resp;
+            return Ok(resp);
         }
     }
+    let token = new_token();
+    state
+        .store
+        .add_browser(
+            &token_hash(&token),
+            &crate::browsers::name(user_agent(&headers)),
+            body.extension_origin.as_deref().unwrap_or(""),
+        )
+        .await?;
     if let Some(origin) = body.extension_origin.clone() {
         // Persisted for bookkeeping / diagnostics only; CORS no longer keys on it.
         let snapshot = {
@@ -873,13 +890,41 @@ async fn pair(
             }
         }
     }
-    Json(PairRedeemResponse {
-        token: state.token.clone(),
+    Ok(Json(PairRedeemResponse {
+        token,
         extension_origin: body
             .extension_origin
             .unwrap_or(state.extension_origin.clone()),
     })
-    .into_response()
+    .into_response())
+}
+
+async fn list_browsers(State(state): State<AppState>) -> Result<Json<BrowsersResponse>> {
+    Ok(Json(BrowsersResponse {
+        browsers: state.store.list_browsers().await?,
+    }))
+}
+
+/// Shut a browser out. The browsers that paired before each got its own token
+/// share the daemon's, so that one is replaced: it can only end for all of them.
+async fn unpair_browser(State(state): State<AppState>, Path(id): Path<i64>) -> Result<StatusCode> {
+    if state.store.browser_is_shared(id).await? {
+        state.token.replace()?;
+    }
+    state.store.remove_browser(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The extension's own Unpair. Does nothing for a browser on the shared token,
+/// which others may still be using.
+async fn unpair_self(
+    State(state): State<AppState>,
+    browser: Option<Extension<BrowserToken>>,
+) -> Result<StatusCode> {
+    if let Some(Extension(BrowserToken(hash))) = browser {
+        state.store.remove_browser_with(&hash).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, Default)]

@@ -9,12 +9,16 @@ use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+use libre_cr_common::http_api::PairedBrowser;
 use libre_cr_common::Selection;
 
 use crate::error::{Error, Result};
 
 use super::migrations::run_migrations;
 use super::model::{Session, Severity, ToolTrace, Turn, TurnKind, TurnStatus};
+
+/// Stands in for a hash on the row for browsers using the daemon's own token.
+const SHARED_TOKEN: &str = "shared";
 
 #[derive(Clone)]
 pub struct Store {
@@ -67,6 +71,107 @@ impl Store {
         Ok(Self {
             inner: Arc::new(Mutex::new(conn)),
         })
+    }
+
+    /// Record a browser that just paired, by the hash of its token.
+    ///
+    /// Firefox gives an installed extension an origin of its own, so pairing
+    /// again from the same one replaces the old entry. Chrome's is the same in
+    /// every browser and profile, so there it says nothing.
+    pub async fn add_browser(&self, token_hash: &str, name: &str, origin: &str) -> Result<()> {
+        let now = now_ms();
+        let mut conn = self.inner.lock().await;
+        let tx = conn.transaction()?;
+        if origin.starts_with("moz-extension://") {
+            tx.execute("DELETE FROM browsers WHERE origin = ?1", params![origin])?;
+        }
+        tx.execute(
+            "INSERT INTO browsers (token_hash, name, origin, paired_at, last_active_at)
+             VALUES (?1, ?2, ?3, ?4, ?4)",
+            params![token_hash, name, origin, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether a paired browser has this token; notes that it is in use.
+    pub async fn browser_active(&self, token_hash: &str) -> Result<bool> {
+        let now = now_ms();
+        let conn = self.inner.lock().await;
+        let last: Option<i64> = conn
+            .query_row(
+                "SELECT last_active_at FROM browsers WHERE token_hash = ?1",
+                params![token_hash],
+                |r| r.get(0),
+            )
+            .optional()?;
+        // To the minute is enough, and saves a write per request.
+        if last.is_some_and(|last| now - last >= 60_000) {
+            conn.execute(
+                "UPDATE browsers SET last_active_at = ?1 WHERE token_hash = ?2",
+                params![now, token_hash],
+            )?;
+        }
+        Ok(last.is_some())
+    }
+
+    /// Note that a browser used the daemon's own token: one that paired before
+    /// browsers got their own.
+    pub async fn shared_token_active(&self) -> Result<()> {
+        if !self.browser_active(SHARED_TOKEN).await? {
+            self.inner.lock().await.execute(
+                "INSERT OR IGNORE INTO browsers (token_hash, name, origin, last_active_at)
+                 VALUES (?1, 'Browsers paired earlier', '', ?2)",
+                params![SHARED_TOKEN, now_ms()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Most recently used first.
+    pub async fn list_browsers(&self) -> Result<Vec<PairedBrowser>> {
+        let conn = self.inner.lock().await;
+        let mut stmt = conn.prepare(
+            "SELECT id, name, paired_at, last_active_at FROM browsers
+             ORDER BY last_active_at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(PairedBrowser {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                paired_at: r.get(2)?,
+                last_active_at: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether `id` is the entry for browsers using the daemon's own token.
+    /// `NotFound` when there is no such entry.
+    pub async fn browser_is_shared(&self, id: i64) -> Result<bool> {
+        let conn = self.inner.lock().await;
+        conn.query_row(
+            "SELECT token_hash = ?2 FROM browsers WHERE id = ?1",
+            params![id, SHARED_TOKEN],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(Error::NotFound)
+    }
+
+    pub async fn remove_browser(&self, id: i64) -> Result<()> {
+        let conn = self.inner.lock().await;
+        conn.execute("DELETE FROM browsers WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub async fn remove_browser_with(&self, token_hash: &str) -> Result<()> {
+        let conn = self.inner.lock().await;
+        conn.execute(
+            "DELETE FROM browsers WHERE token_hash = ?1",
+            params![token_hash],
+        )?;
+        Ok(())
     }
 
     /// Upsert a session keyed by `pr_url`. If existing, refreshes `pr_data`
